@@ -1,0 +1,213 @@
+{
+  "theme": "Light (Organic Fintech)",
+  "archetype": "Archetype 1 (Organic & Earthy)",
+  "design_rationale": "ExpenseLoop requires a calm, trustworthy environment. We avoid 'fintech bro' dark mode and generic neon purple AI gradients. Using an earthy, grounded palette (Deep Forest Green, Ochre, Terracotta) provides a premium, Google Stitch/Wallet inspired aesthetic. It feels native, collaborative, and fast. The Material 3 influence is shown via large radii (24px-32px), pill-shaped FABs, and flat minimal surfaces.",
+  "typography": {
+    "font_family": {
+      "heading": "Outfit",
+      "body": "DM Sans"
+    },
+    "scales": {
+      "h1": { "font_size": 36, "line_height": 44, "weight": "700", "tracking": -0.5 },
+      "h2": { "font_size": 28, "line_height": 36, "weight": "600", "tracking": -0.3 },
+      "h3": { "font_size": 22, "line_height": 28, "weight": "600", "tracking": -0.2 },
+      "h4": { "font_size": 18, "line_height": 24, "weight": "600", "tracking": 0 },
+      "body_lg": { "font_size": 16, "line_height": 24, "weight": "400", "tracking": 0 },
+      "body_md": { "font_size": 14, "line_height": 20, "weight": "400", "tracking": 0 },
+      "body_sm": { "font_size": 12, "line_height": 16, "weight": "500", "tracking": 0.2 },
+      "overline": { "font_size": 11, "line_height": 16, "weight": "700", "tracking": 1.2, "text_transform": "uppercase" }
+    }
+  },
+  "colors": {
+    "background": {
+      "default": "#F7F9F8",
+      "paper": "#FFFFFF",
+      "elevated": "#FFFFFF"
+    },
+    "brand": {
+      "primary": "#1E3A2B",
+      "primary_soft": "#E8ECEA",
+      "ai_accent": "#D4A373",
+      "ai_accent_soft": "#FDF8F3"
+    },
+    "status": {
+      "owe_negative": "#C84C31",
+      "owed_positive": "#287554",
+      "warning": "#E9C46A",
+      "info": "#457B9D"
+    },
+    "text": {
+      "primary": "#111812",
+      "secondary": "#5C6861",
+      "tertiary": "#8A9990",
+      "inverse": "#FFFFFF",
+      "brand": "#1E3A2B"
+    },
+    "border": {
+      "default": "#E3E8E5",
+      "focus": "#1E3A2B",
+      "transparent": "rgba(227, 232, 229, 0.5)"
+    }
+  },
+  "spacing": {
+    "2xs": 4,
+    "xs": 8,
+    "sm": 12,
+    "md": 16,
+    "lg": 24,
+    "xl": 32,
+    "2xl": 48,
+    "3xl": 64
+  },
+  "radii": {
+    "sm": 8,
+    "md": 12,
+    "lg": 16,
+    "xl": 24,
+    "2xl": 32,
+    "pill": 9999
+  },
+  "shadows": {
+    "sm": "0px 2px 8px rgba(17, 24, 18, 0.04)",
+    "md": "0px 4px 16px rgba(17, 24, 18, 0.06)",
+    "lg": "0px 8px 32px rgba(17, 24, 18, 0.08)"
+  },
+  "icons": {
+    "library": "@expo/vector-icons/Feather",
+    "stroke_width": 2,
+    "sizes": {
+      "sm": 16,
+      "md": 20,
+      "lg": 24,
+      "xl": 32
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": {
+        "background": "brand.primary",
+        "text_color": "text.inverse",
+        "border_radius": "pill",
+        "padding_vertical": "md",
+        "padding_horizontal": "xl",
+        "font_style": "body_lg (weight: 600)"
+      },
+      "secondary": {
+        "background": "brand.primary_soft",
+        "text_color": "text.brand",
+        "border_radius": "pill"
+      },
+      "fab": {
+        "shape": "pill",
+        "background": "brand.primary",
+        "icon_color": "text.inverse",
+        "shadow": "lg",
+        "position": "bottom-right (16px, 16px)"
+      }
+    },
+    "cards": {
+      "default": {
+        "background": "background.paper",
+        "border_radius": "xl",
+        "padding": "lg",
+        "border_width": 1,
+        "border_color": "border.default",
+        "shadow": "none"
+      },
+      "elevated": {
+        "background": "background.paper",
+        "border_radius": "xl",
+        "padding": "lg",
+        "border_width": 0,
+        "shadow": "md"
+      },
+      "ai_insight": {
+        "background": "brand.ai_accent_soft",
+        "border_radius": "xl",
+        "padding": "lg",
+        "border_width": 1,
+        "border_color": "rgba(212, 163, 115, 0.2)"
+      }
+    },
+    "inputs": {
+      "text_field": {
+        "background": "background.paper",
+        "border_radius": "lg",
+        "border_width": 1,
+        "border_color": "border.default",
+        "padding": "md",
+        "active_border": "brand.primary"
+      },
+      "currency_picker": {
+        "font_size": 36,
+        "weight": "700",
+        "alignment": "center"
+      }
+    },
+    "bottom_sheet": {
+      "background": "background.paper",
+      "border_top_radius": "2xl",
+      "handle_color": "border.default"
+    }
+  },
+  "screens": {
+    "login_signup": {
+      "layout": "Minimalist centered form. Large 'Outfit' H1 greeting. Subtle brand logo. Clean input fields. Full width primary button for 'Continue'. Secondary link for 'Forgot Password'.",
+      "background": "background.default"
+    },
+    "home_dashboard": {
+      "layout": "Scrollable View. 1. Top Nav: Profile Avatar (Left), Notifications (Right). 2. Balance Card: Large typography for 'Total Balance'. Sub-row showing 'You owe' (Terracotta) and 'You are owed' (Emerald). 3. Quick Actions: Horizontal scroll or grid of pills (Add Expense, Settle Up, Scan Receipt). 4. AI Insights: Horizontal scroll of 'ai_insight' cards (e.g., 'You spent 20% less on food this week'). 5. Recent Activity: Vertical list of recent transactions. 6. FAB: Large 'Add Expense' pill.",
+      "background": "background.default"
+    },
+    "groups_list": {
+      "layout": "Vertical list of elevated cards. Each card represents a group (Trip, Home). Includes group avatar/cover image, group name, number of members, and your net balance in that group. High use of spacing. 'Create Group' FAB."
+    },
+    "group_detail": {
+      "layout": "Header: Cover image (if available) or abstract gradient. Group Name (H1). Total group spend. Tabs: Expenses | Balances | Analytics. Expenses Tab: Grouped by date. Balances Tab: Visual graph or list of who owes whom. FAB: 'Add Group Expense'."
+    },
+    "add_expense": {
+      "layout": "Modal or Bottom Sheet style. Top: Big numeric input for Amount with Currency Picker (e.g. USD $). Middle: 'For what?' text input. Below: Category selector (icons). Split Method Selector: 'Equal', 'Exact', 'Percentage'. Bottom: Sticky 'Save Expense' button."
+    },
+    "balances_settle_up": {
+      "layout": "Clean summary list. 'Simplified Debts' highlighted. Large 'Settle Up' button for each debt relation. Uses positive/negative colors strongly."
+    },
+    "ai_insights": {
+      "layout": "Feed of AI-generated cards. Monthly summaries, overspending alerts, budgeting tips. Visualized with clean, monochromatic charts or progress bars using the AI accent color (Ochre)."
+    },
+    "profile_settings": {
+      "layout": "List layout. Default currency selector. JWT account settings. Notification toggles. Logout button (outlined/danger style)."
+    }
+  },
+  "testing": {
+    "requirements": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case, role-based naming.",
+    "examples": [
+      "login-submit-button",
+      "home-total-balance-text",
+      "add-expense-fab",
+      "expense-amount-input",
+      "currency-selector-button",
+      "group-list-item"
+    ]
+  },
+  "media": {
+    "group_covers": [
+      {
+        "url": "https://images.unsplash.com/photo-1681641095463-b4d3693a0ee3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDJ8MHwxfHNlYXJjaHwzfHxncm91cCUyMG9mJTIwZnJpZW5kcyUyMGxhdWdoaW5nfGVufDB8fHx8MTc3ODkzOTEyOXww&ixlib=rb-4.1.0&q=85",
+        "category": "groups",
+        "description": "Friends at dinner (Group Cover)"
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1724582586529-62622e50c0b3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDJ8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwbW9kZXJuJTIwaG91c2UlMjBpbnRlcmlvcnxlbnwwfHx8fDE3Nzg5MzkxMjl8MA&ixlib=rb-4.1.0&q=85",
+        "category": "groups",
+        "description": "Modern House (Home Group Cover)"
+      }
+    ],
+    "receipts": [
+      {
+        "url": "https://images.unsplash.com/photo-1556742059-47b93231f536?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHwyfHxjb2ZmZWUlMjBzaG9wJTIwcmVjZWlwdHxlbnwwfHx8fDE3Nzg5MzkxMjl8MA&ixlib=rb-4.1.0&q=85",
+        "category": "expenses",
+        "description": "Coffee shop receipt scan preview"
+      }
+    ]
+  }
+}
