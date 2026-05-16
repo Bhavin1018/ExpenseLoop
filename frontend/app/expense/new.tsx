@@ -1,0 +1,412 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  View, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform,
+  ActivityIndicator, Alert, TextInput, FlatList,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import { Txt } from '@/src/components/Txt';
+import { Card } from '@/src/components/Card';
+import { Avatar } from '@/src/components/Avatar';
+import { Button } from '@/src/components/Button';
+import { Input } from '@/src/components/Input';
+import { CurrencyPicker } from '@/src/components/CurrencyPicker';
+import { colors, spacing, radii, symbolOf, CATEGORY_META } from '@/src/theme';
+import { api } from '@/src/api';
+import { useAuth } from '@/src/auth';
+
+const CATEGORIES = Object.keys(CATEGORY_META);
+const SPLIT_METHODS: { key: 'equal' | 'exact' | 'percentage'; label: string }[] = [
+  { key: 'equal', label: 'Equal' },
+  { key: 'exact', label: 'Exact' },
+  { key: 'percentage', label: 'Percent' },
+];
+
+export default function NewExpense() {
+  const params = useLocalSearchParams<{ group_id?: string }>();
+  const router = useRouter();
+  const { user } = useAuth();
+  const [groups, setGroups] = useState<any[]>([]);
+  const [groupId, setGroupId] = useState<string | null>(params.group_id || null);
+  const [group, setGroup] = useState<any | null>(null);
+  const [amount, setAmount] = useState('');
+  const [description, setDescription] = useState('');
+  const [currency, setCurrency] = useState('USD');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [category, setCategory] = useState('general');
+  const [paidBy, setPaidBy] = useState<string | null>(user?.id || null);
+  const [split, setSplit] = useState<'equal' | 'exact' | 'percentage'>('equal');
+  const [participants, setParticipants] = useState<string[]>([]);
+  const [exactShares, setExactShares] = useState<Record<string, string>>({});
+  const [pctShares, setPctShares] = useState<Record<string, string>>({});
+  const [aiBusy, setAiBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [groupPickerOpen, setGroupPickerOpen] = useState(false);
+
+  useEffect(() => {
+    api.groups().then((g) => {
+      setGroups(g || []);
+      if (!groupId && g?.length) {
+        setGroupId(g[0].id);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!groupId) return;
+    api.group(groupId).then((g) => {
+      setGroup(g);
+      setCurrency(g.currency);
+      setParticipants(g.members);
+      setPaidBy(user?.id || g.members[0]);
+    });
+  }, [groupId]);
+
+  const amountNum = parseFloat(amount.replace(',', '.')) || 0;
+
+  const memberById = (uid: string) =>
+    (group?.member_profiles || []).find((m: any) => m.id === uid);
+
+  const toggleParticipant = (uid: string) => {
+    setParticipants((prev) =>
+      prev.includes(uid) ? prev.filter((u) => u !== uid) : [...prev, uid]
+    );
+  };
+
+  const aiCategorize = async () => {
+    if (!description.trim()) {
+      Alert.alert('Add a description first');
+      return;
+    }
+    setAiBusy(true);
+    try {
+      const r = await api.categorize(description, amountNum);
+      setCategory(r.category);
+    } catch (e: any) {
+      Alert.alert('AI', e.message || 'Could not categorize');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const submit = async () => {
+    if (!groupId || !group || amountNum <= 0 || !description.trim() || !paidBy) {
+      Alert.alert('Missing info', 'Group, amount, description and payer are required.');
+      return;
+    }
+    let body: any = {
+      group_id: groupId,
+      description: description.trim(),
+      amount: amountNum,
+      currency,
+      category,
+      paid_by: paidBy,
+      split_method: split,
+    };
+    if (split === 'equal') {
+      if (participants.length === 0) return Alert.alert('Pick participants');
+      body.participants = participants;
+    } else if (split === 'exact') {
+      const shares = Object.entries(exactShares)
+        .filter(([_, v]) => parseFloat(v) > 0)
+        .map(([uid, v]) => ({ user_id: uid, amount: parseFloat(v) }));
+      if (shares.length === 0) return Alert.alert('Add exact amounts');
+      body.shares = shares;
+    } else if (split === 'percentage') {
+      const shares = Object.entries(pctShares)
+        .filter(([_, v]) => parseFloat(v) > 0)
+        .map(([uid, v]) => ({ user_id: uid, amount: parseFloat(v) }));
+      if (shares.length === 0) return Alert.alert('Add percentages');
+      body.shares = shares;
+    }
+
+    setLoading(true);
+    try {
+      await api.createExpense(body);
+      router.back();
+    } catch (e: any) {
+      Alert.alert('Failed', e.message || 'Could not create expense');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const meta = CATEGORY_META[category] || CATEGORY_META.general;
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
+        <View style={styles.topBar}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="new-expense-back">
+            <Feather name="x" size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <Txt variant="h4">Add expense</Txt>
+          <View style={styles.iconBtn} />
+        </View>
+
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+          {/* Group selector */}
+          {groups.length > 0 ? (
+            <TouchableOpacity onPress={() => setGroupPickerOpen((v) => !v)} style={styles.groupSelector} testID="new-expense-group">
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft }]}>
+                  <Feather name="users" size={18} color={colors.primary} />
+                </View>
+                <View style={{ marginLeft: spacing.md }}>
+                  <Txt variant="bodySm" color={colors.textSecondary}>Group</Txt>
+                  <Txt variant="bodyLg" style={{ fontWeight: '600' }}>{group?.name || 'Pick a group'}</Txt>
+                </View>
+              </View>
+              <Feather name="chevron-down" size={20} color={colors.textSecondary} />
+            </TouchableOpacity>
+          ) : (
+            <Card>
+              <Txt variant="bodyMd">You don't have any groups yet.</Txt>
+              <Button title="Create group" variant="secondary" onPress={() => router.replace('/groups/new')} fullWidth style={{ marginTop: spacing.sm }} />
+            </Card>
+          )}
+
+          {groupPickerOpen ? (
+            <Card style={{ marginTop: spacing.xs }}>
+              {groups.map((g) => (
+                <TouchableOpacity
+                  key={g.id}
+                  onPress={() => { setGroupId(g.id); setGroupPickerOpen(false); }}
+                  style={{ paddingVertical: 10, flexDirection: 'row', justifyContent: 'space-between' }}
+                  testID={`new-expense-pick-group-${g.id}`}
+                >
+                  <Txt variant="bodyLg">{g.name}</Txt>
+                  {g.id === groupId ? <Feather name="check" color={colors.primary} size={18} /> : null}
+                </TouchableOpacity>
+              ))}
+            </Card>
+          ) : null}
+
+          {/* Amount + currency */}
+          <View style={styles.amountRow}>
+            <TouchableOpacity onPress={() => setPickerOpen(true)} style={styles.currencyChip} testID="new-expense-currency">
+              <Txt variant="h2">{symbolOf(currency)}</Txt>
+              <Txt variant="bodySm" color={colors.textSecondary} style={{ marginLeft: 4 }}>{currency}</Txt>
+            </TouchableOpacity>
+            <TextInput
+              value={amount}
+              onChangeText={setAmount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+              placeholderTextColor={colors.textTertiary}
+              style={styles.amountInput}
+              testID="new-expense-amount"
+            />
+          </View>
+
+          {/* Description with AI button */}
+          <View style={{ marginTop: spacing.md }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+              <Txt variant="bodySm" color={colors.textSecondary}>What's it for?</Txt>
+              <TouchableOpacity onPress={aiCategorize} disabled={aiBusy} testID="new-expense-ai-categorize">
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  {aiBusy ? <ActivityIndicator size="small" color={colors.aiAccent} /> : <Feather name="zap" size={14} color={colors.aiAccent} />}
+                  <Txt variant="bodySm" color={colors.aiAccent} style={{ marginLeft: 4, fontWeight: '700' }}>AI categorize</Txt>
+                </View>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Dinner, groceries, taxi…"
+              placeholderTextColor={colors.textTertiary}
+              style={styles.desc}
+              testID="new-expense-desc"
+            />
+          </View>
+
+          {/* Category */}
+          <Txt variant="bodySm" color={colors.textSecondary} style={{ marginTop: spacing.md, marginBottom: 6 }}>Category</Txt>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingRight: spacing.lg }}>
+            {CATEGORIES.map((c) => {
+              const m = CATEGORY_META[c];
+              const selected = c === category;
+              return (
+                <TouchableOpacity
+                  key={c}
+                  onPress={() => setCategory(c)}
+                  style={[styles.catPill, selected && { backgroundColor: m.color + '22', borderColor: m.color }]}
+                  testID={`new-expense-cat-${c}`}
+                >
+                  <Feather name={m.icon as any} size={14} color={m.color} />
+                  <Txt variant="bodySm" style={{ marginLeft: 6, textTransform: 'capitalize', fontWeight: '600' }} color={selected ? m.color : colors.textPrimary}>
+                    {c}
+                  </Txt>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {/* Paid by */}
+          {group ? (
+            <>
+              <Txt variant="bodySm" color={colors.textSecondary} style={{ marginTop: spacing.md, marginBottom: 6 }}>Paid by</Txt>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {(group.member_profiles || []).map((m: any) => (
+                  <TouchableOpacity
+                    key={m.id}
+                    onPress={() => setPaidBy(m.id)}
+                    style={[styles.memberPill, paidBy === m.id && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                    testID={`new-expense-paidby-${m.id}`}
+                  >
+                    <Avatar name={m.name} color={m.avatar_color} size={20} />
+                    <Txt variant="bodySm" color={paidBy === m.id ? colors.textInverse : colors.textPrimary} style={{ marginLeft: 6, fontWeight: '600' }}>
+                      {m.id === user?.id ? 'You' : m.name.split(' ')[0]}
+                    </Txt>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {/* Split method */}
+              <Txt variant="bodySm" color={colors.textSecondary} style={{ marginTop: spacing.md, marginBottom: 6 }}>Split method</Txt>
+              <View style={styles.tabs}>
+                {SPLIT_METHODS.map((s) => (
+                  <TouchableOpacity
+                    key={s.key}
+                    onPress={() => setSplit(s.key)}
+                    style={[styles.splitTab, split === s.key && styles.splitTabActive]}
+                    testID={`new-expense-split-${s.key}`}
+                  >
+                    <Txt variant="bodyMd" color={split === s.key ? colors.textInverse : colors.textPrimary} style={{ fontWeight: '600' }}>
+                      {s.label}
+                    </Txt>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {/* Split rows */}
+              <Card style={{ marginTop: spacing.sm }}>
+                {(group.member_profiles || []).map((m: any) => {
+                  if (split === 'equal') {
+                    const checked = participants.includes(m.id);
+                    return (
+                      <TouchableOpacity
+                        key={m.id}
+                        onPress={() => toggleParticipant(m.id)}
+                        style={styles.splitRow}
+                        testID={`new-expense-participant-${m.id}`}
+                      >
+                        <Avatar name={m.name} color={m.avatar_color} size={32} />
+                        <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.sm }}>
+                          {m.id === user?.id ? 'You' : m.name}
+                        </Txt>
+                        <Feather
+                          name={checked ? 'check-circle' : 'circle'}
+                          size={22}
+                          color={checked ? colors.primary : colors.textTertiary}
+                        />
+                      </TouchableOpacity>
+                    );
+                  }
+                  if (split === 'exact') {
+                    return (
+                      <View key={m.id} style={styles.splitRow}>
+                        <Avatar name={m.name} color={m.avatar_color} size={32} />
+                        <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.sm }}>
+                          {m.id === user?.id ? 'You' : m.name}
+                        </Txt>
+                        <TextInput
+                          value={exactShares[m.id] || ''}
+                          onChangeText={(v) => setExactShares((p) => ({ ...p, [m.id]: v }))}
+                          keyboardType="decimal-pad"
+                          placeholder="0.00"
+                          placeholderTextColor={colors.textTertiary}
+                          style={styles.splitInput}
+                          testID={`new-expense-exact-${m.id}`}
+                        />
+                      </View>
+                    );
+                  }
+                  // percentage
+                  return (
+                    <View key={m.id} style={styles.splitRow}>
+                      <Avatar name={m.name} color={m.avatar_color} size={32} />
+                      <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.sm }}>
+                        {m.id === user?.id ? 'You' : m.name}
+                      </Txt>
+                      <TextInput
+                        value={pctShares[m.id] || ''}
+                        onChangeText={(v) => setPctShares((p) => ({ ...p, [m.id]: v }))}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        placeholderTextColor={colors.textTertiary}
+                        style={styles.splitInput}
+                        testID={`new-expense-pct-${m.id}`}
+                      />
+                      <Txt variant="bodyLg" color={colors.textSecondary} style={{ marginLeft: 4 }}>%</Txt>
+                    </View>
+                  );
+                })}
+              </Card>
+            </>
+          ) : null}
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <Button title="Save expense" onPress={submit} loading={loading} fullWidth testID="new-expense-submit" />
+        </View>
+      </KeyboardAvoidingView>
+      <CurrencyPicker value={currency} onChange={setCurrency} open={pickerOpen} onClose={() => setPickerOpen(false)} />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  topBar: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg, paddingVertical: spacing.sm,
+  },
+  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  iconBubble: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  groupSelector: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: colors.paper, padding: spacing.md, borderRadius: radii.xl,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  amountRow: {
+    flexDirection: 'row', alignItems: 'center', marginTop: spacing.lg,
+    backgroundColor: colors.paper, borderRadius: radii.xl, padding: spacing.md,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  currencyChip: {
+    flexDirection: 'row', alignItems: 'center', paddingRight: spacing.sm,
+    borderRightWidth: 1, borderRightColor: colors.border, marginRight: spacing.sm,
+  },
+  amountInput: {
+    flex: 1, fontSize: 32, fontWeight: '700', color: colors.textPrimary, padding: 0,
+  },
+  desc: {
+    backgroundColor: colors.paper, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 16, paddingVertical: 14, fontSize: 16, color: colors.textPrimary,
+  },
+  catPill: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.pill, borderWidth: 1,
+    borderColor: colors.border, backgroundColor: colors.paper, marginRight: 8,
+  },
+  memberPill: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 12, paddingVertical: 8, borderRadius: radii.pill, borderWidth: 1,
+    borderColor: colors.border, backgroundColor: colors.paper, marginRight: 8,
+  },
+  tabs: { flexDirection: 'row', backgroundColor: colors.primarySoft, borderRadius: radii.pill, padding: 4 },
+  splitTab: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: radii.pill },
+  splitTabActive: { backgroundColor: colors.primary },
+  splitRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border },
+  splitInput: {
+    minWidth: 90, textAlign: 'right',
+    backgroundColor: colors.bg, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 12, paddingVertical: 8, fontSize: 16, color: colors.textPrimary,
+  },
+  footer: {
+    position: 'absolute', bottom: 0, left: 0, right: 0, padding: spacing.lg,
+    backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border,
+  },
+});

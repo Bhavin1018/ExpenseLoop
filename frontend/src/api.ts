@@ -1,0 +1,86 @@
+import { storage } from '@/src/utils/storage';
+
+const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+const TOKEN_KEY = 'auth_token';
+
+export type User = {
+  id: string;
+  email: string;
+  name: string;
+  default_currency: string;
+  avatar_color?: string;
+};
+
+async function getToken(): Promise<string | null> {
+  return await storage.secureGet<string>(TOKEN_KEY, '');
+}
+
+export async function setToken(t: string | null): Promise<void> {
+  if (t) await storage.secureSet(TOKEN_KEY, t);
+  else await storage.secureRemove(TOKEN_KEY);
+}
+
+async function request<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await getToken();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((init.headers as Record<string, string>) || {}),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${BASE}/api${path}`, { ...init, headers });
+  const text = await res.text();
+  const data = text ? safeJson(text) : null;
+  if (!res.ok) {
+    const detail = (data && (data.detail || data.message)) || `HTTP ${res.status}`;
+    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
+  }
+  return data as T;
+}
+
+function safeJson(s: string): any {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+}
+
+export const api = {
+  // auth
+  register: (body: { email: string; password: string; name: string; default_currency?: string }) =>
+    request<{ token: string; user: User }>(`/auth/register`, { method: 'POST', body: JSON.stringify(body) }),
+  login: (body: { email: string; password: string }) =>
+    request<{ token: string; user: User }>(`/auth/login`, { method: 'POST', body: JSON.stringify(body) }),
+  me: () => request<User>(`/auth/me`),
+  updateMe: (body: { name?: string; default_currency?: string }) =>
+    request<User>(`/auth/me`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  // groups
+  groups: () => request<any[]>(`/groups`),
+  createGroup: (body: { name: string; type: string; currency: string; cover_url?: string }) =>
+    request<any>(`/groups`, { method: 'POST', body: JSON.stringify(body) }),
+  group: (id: string) => request<any>(`/groups/${id}`),
+  addMember: (id: string, email: string) =>
+    request<any>(`/groups/${id}/members`, { method: 'POST', body: JSON.stringify({ email }) }),
+  deleteGroup: (id: string) => request<any>(`/groups/${id}`, { method: 'DELETE' }),
+  balances: (id: string) => request<any>(`/groups/${id}/balances`),
+
+  // expenses
+  expenses: (groupId?: string) =>
+    request<any[]>(`/expenses${groupId ? `?group_id=${groupId}` : ''}`),
+  createExpense: (body: any) => request<any>(`/expenses`, { method: 'POST', body: JSON.stringify(body) }),
+  expense: (id: string) => request<any>(`/expenses/${id}`),
+  deleteExpense: (id: string) => request<any>(`/expenses/${id}`, { method: 'DELETE' }),
+
+  // settlements
+  createSettlement: (body: any) =>
+    request<any>(`/settlements`, { method: 'POST', body: JSON.stringify(body) }),
+  settlements: (groupId: string) => request<any[]>(`/settlements?group_id=${groupId}`),
+
+  // dashboard / activity / ai
+  dashboard: () => request<any>(`/dashboard`),
+  activity: () => request<any[]>(`/activity`),
+  categorize: (description: string, amount?: number) =>
+    request<{ category: string }>(`/ai/categorize`, { method: 'POST', body: JSON.stringify({ description, amount }) }),
+  insights: () => request<{ insights: { title: string; body: string }[]; summary?: any }>(`/ai/insights`),
+};

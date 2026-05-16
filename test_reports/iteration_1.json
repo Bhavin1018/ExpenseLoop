@@ -1,0 +1,57 @@
+{
+  "summary": "Tested ExpenseLoop backend (31 pytest tests covering auth, groups, members, expenses with equal/exact/percentage splits + rounding, balances, simplified-debt minimization, settlements, dashboard, activity, AI categorize, AI insights, _id hygiene) and frontend UI flows (signup -> tabs -> groups list -> new group -> group detail with Expenses/Balances -> profile -> insights) on mobile viewport 375x667. Found and fixed ONE CRITICAL backend bug; final result: 31/31 backend tests pass; all 4 tabs render and core navigation works.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/settlements -> breaks GET /api/dashboard & GET /api/activity",
+        "issue": "create_settlement called _log_activity(meta=doc) AFTER motor's insert_one mutated doc to add ObjectId _id. The ObjectId got persisted into activity.meta._id. All subsequent reads of activity (dashboard + /api/activity) crashed with 'ObjectId object is not iterable' returning 500. RCA: motor insert_one mutates dict in-place. FIX APPLIED in /app/backend/server.py: pop _id from doc BEFORE _log_activity call. All 31 tests now pass.",
+        "priority": "CRITICAL"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "all",
+       "issues": [
+         "Console warning: 'shadow*' style props are deprecated, use boxShadow (RN Web 0.19+). Low priority cosmetic warning across many components.",
+         "Console warning: props.pointerEvents is deprecated, use style.pointerEvents."
+       ]
+      }
+    ],
+    "react_native_issues": [
+      {
+        "component": "expo-font (feather icon set)",
+        "issue": "Expo log shows: 'Font file for feather is empty. Make sure the local file path is correctly populated.' This is an ExpoFontLoader.loadAsync rejection. Web renders icons fine via SVG fallback, but native iOS/Android builds may show tofu boxes instead of feather icons. Main agent should verify feather is bundled in assets/ or replace with @expo/vector-icons MaterialIcons."
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_expenseloop.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Investigate the 'Font file for feather is empty' error on native to ensure icons render on iOS/Android (web is fine).",
+    "Optional: migrate shadow* -> boxShadow and props.pointerEvents -> style.pointerEvents to silence deprecation warnings.",
+    "Optional cleanup of any pre-existing corrupted activity docs from prior manual smoke tests (those would only impact accounts created before the fix - the in-DB activity.meta with ObjectId could still crash dashboard for those legacy users). New users are unaffected."
+  ],
+  "critical_code_review_comments": [
+    "server.py is 738 lines - consider splitting into routers/auth.py, routers/groups.py, routers/expenses.py, services/balances.py for maintainability (threshold >700 lines).",
+    "Equal-split rounding adjusts only the LAST participant which can produce uneven balance asymmetry; current implementation is acceptable for MVP and verified to sum exactly to amount.",
+    "_simplify_debts is greedy O(n log n) - good enough for small groups; not the absolute minimum but reduces transactions well.",
+    "create_expense, add_member etc. also call insert_one then later doc.pop('_id'). create_settlement was the only one logging the mutated doc into another collection. Pattern is safe everywhere else; consider centralizing via a helper insert_and_clean() to prevent recurrence.",
+    "/api/auth/me returns raw mongo doc via find_one with {'_id': 0, 'password_hash': 0} - safe and consistent."
+  ],
+  "updated_files": [
+    "/app/backend/server.py (pop _id before _log_activity in create_settlement)",
+    "/app/backend/tests/test_expenseloop.py (created; also tightened _id-leak substring check to literal '\"_id\"')"
+  ],
+  "success_rate": {"backend": "100% (31/31)", "frontend": "~95% (signup, tabs, groups list, new group, group detail with Expenses/Balances sub-tabs, profile, insights all verified; expense modal open not explicitly verified)"},
+  "seed_data_creation": "Tests register fresh users with a uuid suffix each run, so no fixed credentials are seeded. The test_credentials.md primary accounts (alex@example.com etc.) are NOT auto-created by this run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use BASE_URL = EXPO_PUBLIC_BACKEND_URL. Pytest entry point: /app/backend/tests/test_expenseloop.py. Each run creates fresh users (uuid suffix) and cleans up its own group at the end. Frontend route map: /login, /signup, / (home tab), /groups, /groups/new, /groups/{id}, /insights, /profile. Key signup testIDs: signup-name-input, signup-email-input, signup-password-input, signup-submit-button. New group testIDs: new-group-name, new-group-type-*, new-group-currency, new-group-submit. Groups list: groups-create-btn, groups-empty-cta.",
+  "rca_of_issue": "Dashboard/Activity 500: motor's insert_one(doc) mutates doc in place, adding an ObjectId at doc['_id']. The create_settlement handler then passed this mutated doc as meta into _log_activity, which inserted it into the activity collection. Activity reads use projection {'_id':0} at top level but do NOT project meta._id, so the embedded ObjectId was returned to FastAPI's jsonable_encoder, which cannot serialize ObjectId. Mitigation: always strip _id BEFORE downstream usage of an inserted doc (now done for settlement). Reproduction: create group with member, POST /api/settlements, then GET /api/dashboard or GET /api/activity -> 500."
+}
