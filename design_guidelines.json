@@ -1,39 +1,47 @@
 {
   "theme": "Light (Organic Fintech)",
   "archetype": "Archetype 1 (Organic & Earthy)",
-  "design_rationale": "ExpenseLoop requires a calm, trustworthy environment. We avoid 'fintech bro' dark mode and generic neon purple AI gradients. Using an earthy, grounded palette (Deep Forest Green, Ochre, Terracotta) provides a premium, Google Stitch/Wallet inspired aesthetic. It feels native, collaborative, and fast. The Material 3 influence is shown via large radii (24px-32px), pill-shaped FABs, and flat minimal surfaces.",
+  "design_rationale": "ExpenseLoop transcends basic utility by offering a premium, calm, and collaborative financial environment. We eschew typical 'fintech bro' dark modes and generic neon AI slop. Instead, we use an earthy, grounded palette (Deep Forest Green, Ochre, Terracotta, Bone White) with a light background to evoke trust and stability. This updated 'Level 2' design introduces profound visual hierarchy, tactile depth, intentional micro-interactions, and robust motion choreography (via React Native Reanimated) to create a universally superior mobile experience. Key moments like launching the app, empty states, and amount entry are treated as high-craft, cinematic micro-experiences. Gradients are used sparingly with strict intent.",
   "typography": {
     "font_family": {
       "heading": "Outfit",
-      "body": "DM Sans"
+      "body": "DM Sans",
+      "mono": "Space Mono"
     },
     "scales": {
-      "h1": { "font_size": 36, "line_height": 44, "weight": "700", "tracking": -0.5 },
-      "h2": { "font_size": 28, "line_height": 36, "weight": "600", "tracking": -0.3 },
-      "h3": { "font_size": 22, "line_height": 28, "weight": "600", "tracking": -0.2 },
-      "h4": { "font_size": 18, "line_height": 24, "weight": "600", "tracking": 0 },
-      "body_lg": { "font_size": 16, "line_height": 24, "weight": "400", "tracking": 0 },
-      "body_md": { "font_size": 14, "line_height": 20, "weight": "400", "tracking": 0 },
-      "body_sm": { "font_size": 12, "line_height": 16, "weight": "500", "tracking": 0.2 },
-      "overline": { "font_size": 11, "line_height": 16, "weight": "700", "tracking": 1.2, "text_transform": "uppercase" }
+      "h1": { "font_size": 40, "line_height": 48, "weight": "700", "tracking": -0.8 },
+      "h2": { "font_size": 32, "line_height": 40, "weight": "600", "tracking": -0.5 },
+      "h3": { "font_size": 24, "line_height": 32, "weight": "600", "tracking": -0.3 },
+      "h4": { "font_size": 20, "line_height": 28, "weight": "600", "tracking": -0.2 },
+      "body_lg": { "font_size": 18, "line_height": 26, "weight": "400", "tracking": 0 },
+      "body_md": { "font_size": 15, "line_height": 22, "weight": "400", "tracking": 0 },
+      "body_sm": { "font_size": 13, "line_height": 18, "weight": "500", "tracking": 0.1 },
+      "overline": { "font_size": 11, "line_height": 16, "weight": "700", "tracking": 1.5, "text_transform": "uppercase" },
+      "display_amount": { "font_size": 56, "line_height": 64, "weight": "700", "tracking": -1.5, "font_family": "Outfit" }
     }
   },
   "colors": {
     "background": {
       "default": "#F7F9F8",
       "paper": "#FFFFFF",
-      "elevated": "#FFFFFF"
+      "elevated": "#FFFFFF",
+      "modal_overlay": "rgba(17, 24, 18, 0.4)"
     },
     "brand": {
       "primary": "#1E3A2B",
       "primary_soft": "#E8ECEA",
+      "primary_gradient": "radial-gradient(circle at top right, #2A513D 0%, #1E3A2B 100%)",
       "ai_accent": "#D4A373",
-      "ai_accent_soft": "#FDF8F3"
+      "ai_accent_soft": "#FDF8F3",
+      "bone_white": "#F2F4F3"
     },
     "status": {
-      "owe_negative": "#C84C31",
+      "owe_negative": "#B34226",
+      "owe_negative_soft": "#FAECE9",
       "owed_positive": "#287554",
+      "owed_positive_soft": "#E7F3ED",
       "warning": "#E9C46A",
+      "warning_soft": "#FDF7E7",
       "info": "#457B9D"
     },
     "text": {
@@ -41,12 +49,14 @@
       "secondary": "#5C6861",
       "tertiary": "#8A9990",
       "inverse": "#FFFFFF",
-      "brand": "#1E3A2B"
+      "brand": "#1E3A2B",
+      "ai": "#B38250"
     },
     "border": {
       "default": "#E3E8E5",
       "focus": "#1E3A2B",
-      "transparent": "rgba(227, 232, 229, 0.5)"
+      "transparent": "rgba(227, 232, 229, 0.5)",
+      "divider": "#F0F2F1"
     }
   },
   "spacing": {
@@ -57,7 +67,8 @@
     "lg": 24,
     "xl": 32,
     "2xl": 48,
-    "3xl": 64
+    "3xl": 64,
+    "4xl": 96
   },
   "radii": {
     "sm": 8,
@@ -65,21 +76,33 @@
     "lg": 16,
     "xl": 24,
     "2xl": 32,
+    "3xl": 40,
     "pill": 9999
   },
   "shadows": {
     "sm": "0px 2px 8px rgba(17, 24, 18, 0.04)",
     "md": "0px 4px 16px rgba(17, 24, 18, 0.06)",
-    "lg": "0px 8px 32px rgba(17, 24, 18, 0.08)"
+    "lg": "0px 12px 32px rgba(17, 24, 18, 0.08)",
+    "xl": "0px 24px 48px rgba(17, 24, 18, 0.12)",
+    "hero_glow": "0px 16px 40px rgba(30, 58, 43, 0.2)"
   },
-  "icons": {
-    "library": "@expo/vector-icons/Feather",
-    "stroke_width": 2,
-    "sizes": {
-      "sm": 16,
-      "md": 20,
-      "lg": 24,
-      "xl": 32
+  "motion": {
+    "durations": {
+      "fast": 200,
+      "base": 300,
+      "slow": 500,
+      "cinematic": 800
+    },
+    "easings": {
+      "spring_bouncy": "spring(mass=1, stiffness=250, damping=20)",
+      "spring_smooth": "spring(mass=1, stiffness=150, damping=25)",
+      "bezier_ease_out": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      "bezier_ease_in_out": "cubic-bezier(0.4, 0, 0.2, 1)"
+    },
+    "interactions": {
+      "button_press": { "scale": 0.96, "duration": 150 },
+      "card_press": { "scale": 0.98, "duration": 200 },
+      "list_item_entrance": { "stagger": 50, "y_offset": 20, "opacity": [0, 1], "easing": "spring_smooth" }
     }
   },
   "components": {
@@ -102,112 +125,127 @@
         "background": "brand.primary",
         "icon_color": "text.inverse",
         "shadow": "lg",
-        "position": "bottom-right (16px, 16px)"
+        "position": "bottom-right (24px, 24px)",
+        "interaction": "scales down to 0.9 on press"
       }
     },
     "cards": {
-      "default": {
-        "background": "background.paper",
-        "border_radius": "xl",
-        "padding": "lg",
-        "border_width": 1,
-        "border_color": "border.default",
-        "shadow": "none"
-      },
-      "elevated": {
-        "background": "background.paper",
-        "border_radius": "xl",
-        "padding": "lg",
-        "border_width": 0,
-        "shadow": "md"
+      "balance_hero": {
+        "background": "brand.primary_gradient",
+        "text_color": "text.inverse",
+        "border_radius": "3xl",
+        "padding": "xl",
+        "shadow": "hero_glow",
+        "visual_treatment": "Subtle radial overlay to create depth, crisp typography."
       },
       "ai_insight": {
         "background": "brand.ai_accent_soft",
-        "border_radius": "xl",
+        "border_radius": "2xl",
         "padding": "lg",
         "border_width": 1,
-        "border_color": "rgba(212, 163, 115, 0.2)"
-      }
-    },
-    "inputs": {
-      "text_field": {
-        "background": "background.paper",
-        "border_radius": "lg",
-        "border_width": 1,
-        "border_color": "border.default",
-        "padding": "md",
-        "active_border": "brand.primary"
+        "border_color": "rgba(212, 163, 115, 0.3)",
+        "visual_identity": "Uses subtle noise texture and an Ochre glowing leading icon to distinguish from standard cards. Feels smart, not robotic."
       },
-      "currency_picker": {
-        "font_size": 36,
-        "weight": "700",
-        "alignment": "center"
+      "group_list_row": {
+        "layout": "Horizontal. Avatar on left, Details center, Balance right.",
+        "padding": "md",
+        "border_radius": "xl",
+        "background": "background.paper",
+        "density": "Tighter density, borderless by default, uses subtle background shift on press (bg-bone_white)."
       }
     },
-    "bottom_sheet": {
-      "background": "background.paper",
-      "border_top_radius": "2xl",
-      "handle_color": "border.default"
+    "status_chips": {
+      "pending": { "background": "status.warning_soft", "text": "status.warning", "border_radius": "pill", "padding": "xs md" },
+      "active": { "background": "brand.primary_soft", "text": "brand.primary", "border_radius": "pill", "padding": "xs md" },
+      "settled": { "background": "status.owed_positive_soft", "text": "status.owed_positive", "border_radius": "pill", "padding": "xs md" }
+    },
+    "amount_entry": {
+      "style": "Pill-segmented keypad",
+      "display": "Massive 'display_amount' typography, auto-scaling to fit.",
+      "keypad": "Large, tactile circular or pill-shaped hit areas. Subtle haptic feedback on each tap. 'Scale' animation on press."
+    },
+    "notifications": {
+      "list_item": {
+        "layout": "Leading icon bubble (soft bg matching icon intent) + Title/Time + Unread Dot.",
+        "unread_dot": "Small 8px circle, color: brand.ai_accent, positioned on top right of the row or next to time."
+      }
     }
   },
   "screens": {
+    "animated_splash": {
+      "layout": "Full screen pristine off-white background. The splash_logo (abstract leaf loop) traces its path organically (using react-native-reanimated stroke animation) and then fills with deep forest green and ochre. Smooth crossfade into Onboarding or Home.",
+      "background": "background.default"
+    },
+    "onboarding_carousel": {
+      "layout": "3-step full-screen pager. Step 1: Groups (Collaborate easily). Step 2: Expenses (Split precisely). Step 3: Insights (AI-driven financial clarity). Each slide has a premium illustration occupying top 60%, bold typography below, and an animated dot indicator.",
+      "background": "background.paper"
+    },
     "login_signup": {
-      "layout": "Minimalist centered form. Large 'Outfit' H1 greeting. Subtle brand logo. Clean input fields. Full width primary button for 'Continue'. Secondary link for 'Forgot Password'.",
+      "layout": "Minimalist centered form. Large 'Outfit' H1 greeting. Clean input fields with floating labels. Full width primary button. Elegant micro-interactions on focus.",
       "background": "background.default"
     },
     "home_dashboard": {
-      "layout": "Scrollable View. 1. Top Nav: Profile Avatar (Left), Notifications (Right). 2. Balance Card: Large typography for 'Total Balance'. Sub-row showing 'You owe' (Terracotta) and 'You are owed' (Emerald). 3. Quick Actions: Horizontal scroll or grid of pills (Add Expense, Settle Up, Scan Receipt). 4. AI Insights: Horizontal scroll of 'ai_insight' cards (e.g., 'You spent 20% less on food this week'). 5. Recent Activity: Vertical list of recent transactions. 6. FAB: Large 'Add Expense' pill.",
+      "layout": "Scrollable View. 1. Top Nav: Profile Avatar, Notifications Icon with badge. 2. Balance Hero Card: Dramatic, deep green with radial gradient, large 'Total Balance'. 3. Quick Actions: Grid of tactile pills. 4. AI Insights: Horizontal snap-scroll of 'ai_insight' cards. 5. Recent Activity.",
       "background": "background.default"
     },
     "groups_list": {
-      "layout": "Vertical list of elevated cards. Each card represents a group (Trip, Home). Includes group avatar/cover image, group name, number of members, and your net balance in that group. High use of spacing. 'Create Group' FAB."
+      "layout": "Vertical list of group_list_row components. Tighter density, highly elegant. Pending-invite chips visible on relevant rows. FAB for 'Create Group'.",
+      "empty_state": "Illustrative empty state using the 'empty_groups' image, centered, with warm encouraging text 'No groups yet. Start sharing'."
     },
     "group_detail": {
-      "layout": "Header: Cover image (if available) or abstract gradient. Group Name (H1). Total group spend. Tabs: Expenses | Balances | Analytics. Expenses Tab: Grouped by date. Balances Tab: Visual graph or list of who owes whom. FAB: 'Add Group Expense'."
+      "layout": "Header: Large cover image bleeding to top edges, parallax effect on scroll. Tabs (Expenses | Balances | Analytics) sticky at top. Pending-invite chips below group name. FAB for Add Expense."
     },
     "add_expense": {
-      "layout": "Modal or Bottom Sheet style. Top: Big numeric input for Amount with Currency Picker (e.g. USD $). Middle: 'For what?' text input. Below: Category selector (icons). Split Method Selector: 'Equal', 'Exact', 'Percentage'. Bottom: Sticky 'Save Expense' button."
+      "layout": "Profound, delightful modal. Top: 'display_amount' number. Middle: Pill-segmented split method selector (Equal, Exact, Percentage). Bottom: Keypad-style amount entry. Extremely tactile, uses reanimated layout transitions when switching split methods."
     },
-    "balances_settle_up": {
-      "layout": "Clean summary list. 'Simplified Debts' highlighted. Large 'Settle Up' button for each debt relation. Uses positive/negative colors strongly."
+    "notifications_inbox": {
+      "layout": "Simple vertical list of notifications. Read items have dimmed opacity (0.6). Unread items have bold text and an ochre dot. Swipe right to mark as read, swipe left to delete.",
+      "empty_state": "Illustrative empty state using 'empty_inbox' image. Text: 'All caught up'."
+    },
+    "admin_panel": {
+      "layout": "Restricted area. Tabular list of users/groups with data density. Uses 'Swiss' style tighter typography. High contrast status chips.",
+      "background": "background.default"
     },
     "ai_insights": {
-      "layout": "Feed of AI-generated cards. Monthly summaries, overspending alerts, budgeting tips. Visualized with clean, monochromatic charts or progress bars using the AI accent color (Ochre)."
-    },
-    "profile_settings": {
-      "layout": "List layout. Default currency selector. JWT account settings. Notification toggles. Logout button (outlined/danger style)."
+      "empty_state": "Illustrative empty state using 'empty_insights' image. Text: 'No insights yet. We need more data to work our magic.'"
     }
   },
   "testing": {
-    "requirements": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case, role-based naming.",
+    "requirements": "All interactive and key informational elements MUST include a testID (React Native) or data-testid attribute in kebab-case, role-based naming.",
     "examples": [
-      "login-submit-button",
-      "home-total-balance-text",
-      "add-expense-fab",
-      "expense-amount-input",
-      "currency-selector-button",
-      "group-list-item"
+      "splash-logo-animation",
+      "onboarding-next-button",
+      "notification-inbox-button",
+      "notification-item-unread",
+      "balance-hero-card",
+      "amount-keypad-number-5",
+      "split-method-percentage-chip",
+      "admin-dashboard-link"
     ]
   },
   "media": {
-    "group_covers": [
-      {
-        "url": "https://images.unsplash.com/photo-1681641095463-b4d3693a0ee3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDJ8MHwxfHNlYXJjaHwzfHxncm91cCUyMG9mJTIwZnJpZW5kcyUyMGxhdWdoaW5nfGVufDB8fHx8MTc3ODkzOTEyOXww&ixlib=rb-4.1.0&q=85",
-        "category": "groups",
-        "description": "Friends at dinner (Group Cover)"
+    "illustrations": {
+      "splash_logo": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/3fda6aa6-9525-4e32-b579-042865f4a97c/images/f66d30b79990425644056ff401370a90b6c8a9db08a97b21a3c0d4c02903c0e3.png",
+        "description": "Abstract continuous loop resembling a leaf, deep green/ochre on off-white."
       },
-      {
-        "url": "https://images.unsplash.com/photo-1724582586529-62622e50c0b3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDJ8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwbW9kZXJuJTIwaG91c2UlMjBpbnRlcmlvcnxlbnwwfHx8fDE3Nzg5MzkxMjl8MA&ixlib=rb-4.1.0&q=85",
-        "category": "groups",
-        "description": "Modern House (Home Group Cover)"
+      "empty_groups": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/3fda6aa6-9525-4e32-b579-042865f4a97c/images/9d91a7cc703ca924806d5b1267ecd65a3da1102fa02e716a3040b98f099ca2a8.png",
+        "description": "Minimalist photo of an empty, beautifully set dining table in sunlit modern room."
+      },
+      "empty_expenses": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/3fda6aa6-9525-4e32-b579-042865f4a97c/images/75cc78087ce6fc9f2051fc0d362a75723bdae6e4ed536df7707d3d654b5d7caa.png",
+        "description": "Minimalist top-down shot of empty leather wallet and ceramic coffee cup."
+      },
+      "empty_insights": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/3fda6aa6-9525-4e32-b579-042865f4a97c/images/cdac8e0f95bedf56dd62c8901e625316dc103befeb2e6de3ae2b1d887ff5a961.png",
+        "description": "Abstract 3D shapes floating gently, soft matte textures."
+      },
+      "empty_inbox": {
+        "url": "https://static.prod-images.emergentagent.com/jobs/3fda6aa6-9525-4e32-b579-042865f4a97c/images/c31f653f669d5a0daa4bf2131747eef0fce93b32e9485f881059addc9a3ab751.png",
+        "description": "Minimalist shot of a single elegant paper envelope on a stone desk."
       }
-    ],
-    "receipts": [
-      {
-        "url": "https://images.unsplash.com/photo-1556742059-47b93231f536?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjh8MHwxfHNlYXJjaHwyfHxjb2ZmZWUlMjBzaG9wJTIwcmVjZWlwdHxlbnwwfHx8fDE3Nzg5MzkxMjl8MA&ixlib=rb-4.1.0&q=85",
-        "category": "expenses",
-        "description": "Coffee shop receipt scan preview"
-      }
-    ]
-  }
+    }
+  },
+  "instructions_to_main_agent": "Ensure React Native Reanimated is used for the complex transitions (splash logo drawing, keypad amount scaling, list staggers). The app is using Expo SDK 54, so utilize Expo Router for file-based routing. All new screens (splash, onboarding, notifications, admin) must be added as distinct routes. Use the specific image URLs provided in the media section for empty states. Strictly adhere to the typography weights and letter spacing to achieve the 'profound' editorial fintech look. Use the provided test IDs on all interactive elements. Do not use generic placeholder images."
 }
