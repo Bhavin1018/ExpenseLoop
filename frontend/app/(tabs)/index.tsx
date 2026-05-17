@@ -75,9 +75,14 @@ export default function Home() {
             <Txt variant="bodySm" color={colors.textSecondary}>Welcome back</Txt>
             <Txt variant="h3" testID="home-greeting">{user?.name?.split(' ')[0] || 'there'}</Txt>
           </View>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/profile')} testID="home-profile-btn">
-            <Avatar name={user?.name || '?'} color={user?.avatar_color} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity onPress={() => router.push('/inbox')} style={styles.bellBtn} testID="home-inbox-btn">
+              <Feather name="bell" size={20} color={colors.textPrimary} />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/(tabs)/profile')} testID="home-profile-btn">
+              <Avatar name={user?.name || '?'} color={user?.avatar_color} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Balance hero */}
@@ -204,6 +209,7 @@ const styles = StyleSheet.create({
   balCol: { flex: 1 },
   quickRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.md, gap: spacing.sm },
   qa: { flex: 1, backgroundColor: colors.paper, borderRadius: radii.xl, paddingVertical: spacing.md, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
+  bellBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.paper, borderWidth: 1, borderColor: colors.border },
   iconBubble: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
   insightCard: { width: 260, marginRight: spacing.sm },

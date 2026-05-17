@@ -31,14 +31,19 @@ export default function GroupDetail() {
   const [memberEmail, setMemberEmail] = useState('');
   const [adding, setAdding] = useState(false);
   const [settle, setSettle] = useState<any | null>(null);
+  const [pendingInvites, setPendingInvites] = useState<any[]>([]);
 
   const load = useCallback(async () => {
     if (!id) return;
     try {
-      const [g, ex, bal] = await Promise.all([api.group(id), api.expenses(id), api.balances(id)]);
+      const [g, ex, bal, inv] = await Promise.all([
+        api.group(id), api.expenses(id), api.balances(id),
+        api.pendingInvites(id).catch(() => []),
+      ]);
       setGroup(g);
       setExpenses(ex || []);
       setBalances(bal);
+      setPendingInvites(inv || []);
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Failed to load group');
     } finally {
@@ -178,6 +183,33 @@ export default function GroupDetail() {
             </TouchableOpacity>
           </ScrollView>
         </View>
+
+        {pendingInvites.length > 0 ? (
+          <Card style={{ marginTop: spacing.md, flexDirection: 'row', alignItems: 'center' }}>
+            <View style={[styles.catIcon, { backgroundColor: colors.aiAccentSoft }]}>
+              <Feather name="clock" size={16} color={colors.aiAccent} />
+            </View>
+            <View style={{ flex: 1, marginLeft: spacing.sm }}>
+              <Txt variant="bodyMd" style={{ fontWeight: '600' }}>
+                {pendingInvites.length} pending invite{pendingInvites.length === 1 ? '' : 's'}
+              </Txt>
+              <Txt variant="bodySm" color={colors.textSecondary} numberOfLines={1}>
+                {pendingInvites.map((i) => i.email).join(', ')}
+              </Txt>
+            </View>
+            <TouchableOpacity
+              onPress={async () => {
+                for (const inv of pendingInvites) {
+                  await api.cancelInvite(id!, inv.id).catch(() => {});
+                }
+                await load();
+              }}
+              testID="group-clear-invites"
+            >
+              <Txt variant="bodySm" color={colors.owe} style={{ fontWeight: '600' }}>Clear</Txt>
+            </TouchableOpacity>
+          </Card>
+        ) : null}
 
         {/* tabs */}
         <View style={styles.tabs}>

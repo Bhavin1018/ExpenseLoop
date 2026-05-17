@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ExpenseLoop · Admin</title>
+<style>
+  :root {
+    --bg: #F7F9F8; --paper: #FFFFFF; --primary: #1E3A2B; --primarySoft: #E8ECEA;
+    --owe: #C84C31; --owed: #287554; --ai: #D4A373; --aiSoft: #FDF8F3;
+    --textPrimary: #111812; --textSecondary: #5C6861; --textTertiary: #8A9990;
+    --border: #E3E8E5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Outfit','DM Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background: var(--bg); color: var(--textPrimary); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 20px 32px; border-bottom: 1px solid var(--border); background: var(--paper); }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; }
+  .logo { width: 36px; height: 36px; border-radius: 12px; background: var(--primary); color: white; display: flex; align-items: center; justify-content: center; font-weight: 800; }
+  main { padding: 28px 32px; max-width: 1240px; margin: 0 auto; }
+  .login { max-width: 360px; margin: 80px auto; background: var(--paper); border: 1px solid var(--border); border-radius: 20px; padding: 28px; }
+  .login h2 { margin: 0 0 6px; font-size: 24px; font-weight: 700; }
+  .login p { margin: 0 0 16px; color: var(--textSecondary); }
+  input { width: 100%; padding: 12px 14px; margin: 6px 0 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 15px; background: var(--paper); }
+  button { background: var(--primary); color: white; border: 0; padding: 12px 18px; border-radius: 999px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button.secondary { background: var(--primarySoft); color: var(--primary); }
+  .err { color: var(--owe); font-size: 13px; margin-bottom: 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .kpi { background: var(--paper); border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
+  .kpi .label { font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--textSecondary); font-weight: 700; }
+  .kpi .value { font-size: 32px; font-weight: 700; margin-top: 6px; letter-spacing: -0.5px; }
+  .kpi.accent { background: var(--aiSoft); border-color: rgba(212,163,115,0.3); }
+  .card { background: var(--paper); border: 1px solid var(--border); border-radius: 18px; padding: 20px; margin-bottom: 18px; }
+  .card h3 { margin: 0 0 12px; font-size: 18px; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); font-size: 14px; }
+  th { font-weight: 600; color: var(--textSecondary); font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--primarySoft); color: var(--primary); font-size: 12px; font-weight: 600; }
+  .row { display: flex; gap: 16px; align-items: stretch; }
+  .col { flex: 1; min-width: 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--border); overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--primary); }
+  .growth { display: flex; align-items: flex-end; gap: 6px; height: 110px; }
+  .growth > div { flex: 1; background: var(--primary); border-radius: 6px 6px 0 0; min-height: 4px; opacity: 0.85; position: relative; }
+  .growth > div span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--textSecondary); }
+  .right { float: right; color: var(--textSecondary); font-size: 13px; }
+  @media (max-width: 720px) {
+    main { padding: 16px; } header { padding: 14px 18px; }
+    .row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div id="root"><div class="login"><p>Loading…</p></div></div>
+<script>
+const API = location.origin + '/api';
+const $ = (sel, root=document) => root.querySelector(sel);
+function getToken() { return localStorage.getItem('admin_token') || ''; }
+function setToken(t) { if (t) localStorage.setItem('admin_token', t); else localStorage.removeItem('admin_token'); }
+async function call(path, opts={}) {
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers||{}) };
+  const t = getToken(); if (t) headers.Authorization = 'Bearer ' + t;
+  const r = await fetch(API + path, { ...opts, headers });
+  if (!r.ok) { let msg='HTTP '+r.status; try { const j=await r.json(); msg=j.detail||msg; } catch{} throw new Error(msg); }
+  return r.json();
+}
+function fmt(n, cur='USD') {
+  const sym = { USD:'$', EUR:'€', GBP:'£', INR:'₹', JPY:'¥' }[cur] || cur+' ';
+  return sym + Number(n||0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function renderLogin(err) {
+  document.getElementById('root').innerHTML = `
+    <div class="login">
+      <h2>Admin · ExpenseLoop</h2>
+      <p>Sign in with an admin account.</p>
+      ${err ? `<div class="err">${err}</div>` : ''}
+      <label>Email</label>
+      <input id="email" placeholder="admin@expenseloop.app" />
+      <label>Password</label>
+      <input id="pw" type="password" placeholder="••••••••" />
+      <button onclick="login()">Sign in</button>
+    </div>`;
+}
+async function login() {
+  const email = $('#email').value.trim(); const pw = $('#pw').value;
+  try {
+    const r = await call('/auth/login', { method:'POST', body: JSON.stringify({ email, password: pw }) });
+    setToken(r.token); await renderDashboard();
+  } catch(e) { renderLogin(e.message); }
+}
+function bar(items, max) {
+  const labels = items.map(x => `<div style="flex:1;text-align:center;font-size:11px;color:var(--textSecondary);">${x.date.slice(5)}</div>`).join('');
+  const bars = items.map(x => `<div style="height:${Math.max(4, x.count * 100 / Math.max(max,1))}%"><span>${x.count}</span></div>`).join('');
+  return `<div class="growth">${bars}</div><div style="display:flex;margin-top:6px;">${labels}</div>`;
+}
+async function renderDashboard() {
+  try {
+    const data = await call('/admin/overview');
+    const users = await call('/admin/users?limit=50');
+    const maxGrowth = Math.max(1, ...data.user_growth.map(x => x.count));
+    const totalTop = Math.max(1, ...data.top_groups.map(x => x.total));
+    document.getElementById('root').innerHTML = `
+      <header>
+        <div class="brand"><div class="logo">EL</div>ExpenseLoop Admin</div>
+        <div><span class="pill">admin</span> <button class="secondary" onclick="logout()">Log out</button></div>
+      </header>
+      <main>
+        <div class="kpis">
+          <div class="kpi"><div class="label">Users</div><div class="value">${data.users}</div></div>
+          <div class="kpi"><div class="label">Groups</div><div class="value">${data.groups}</div></div>
+          <div class="kpi"><div class="label">Expenses</div><div class="value">${data.expenses}</div></div>
+          <div class="kpi"><div class="label">Settlements</div><div class="value">${data.settlements}</div></div>
+          <div class="kpi accent"><div class="label">30d volume (USD)</div><div class="value">${fmt(data.volume_30d_usd)}</div></div>
+        </div>
+
+        <div class="row">
+          <div class="col card">
+            <h3>User growth · last 14 days</h3>
+            ${data.user_growth.length ? bar(data.user_growth, maxGrowth) : '<p style="color:var(--textSecondary);">No data yet.</p>'}
+          </div>
+          <div class="col card">
+            <h3>Top groups · last 30 days</h3>
+            ${data.top_groups.length ? `
+              <table>
+                <tr><th>Group</th><th>Spend</th><th>Expenses</th></tr>
+                ${data.top_groups.map(g => `
+                  <tr>
+                    <td>${escape(g.name)}<div class="bar" style="margin-top:6px;"><span style="width:${Math.round(g.total/totalTop*100)}%"></span></div></td>
+                    <td>${fmt(g.total, g.currency)}</td>
+                    <td>${g.count}</td>
+                  </tr>`).join('')}
+              </table>` : '<p style="color:var(--textSecondary);">No expenses in the last 30 days.</p>'}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Recent users <span class="right">${users.length} shown</span></h3>
+          <table>
+            <tr><th>Name</th><th>Email</th><th>Currency</th><th>Created</th></tr>
+            ${users.map(u => `
+              <tr>
+                <td>${escape(u.name||'')}</td>
+                <td>${escape(u.email)}</td>
+                <td>${u.default_currency || 'USD'}</td>
+                <td>${(u.created_at||'').slice(0,10)}</td>
+              </tr>`).join('')}
+          </table>
+        </div>
+      </main>`;
+  } catch(e) {
+    setToken(null); renderLogin(e.message);
+  }
+}
+function logout() { setToken(null); renderLogin(); }
+function escape(s) { return String(s||'').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+(async () => { if (getToken()) await renderDashboard(); else renderLogin(); })();
+</script>
+</body>
+</html>

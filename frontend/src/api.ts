@@ -77,6 +77,23 @@ export const api = {
     request<any>(`/settlements`, { method: 'POST', body: JSON.stringify(body) }),
   settlements: (groupId: string) => request<any[]>(`/settlements?group_id=${groupId}`),
 
+  // notifications
+  notifications: () => request<{ items: any[]; unread: number }>(`/notifications`),
+  markRead: (id: string) => request<any>(`/notifications/${id}/read`, { method: 'POST' }),
+  markAllRead: () => request<any>(`/notifications/read-all`, { method: 'POST' }),
+
+  // push
+  registerPush: (token: string, platform?: string) =>
+    request<any>(`/push/register-token`, { method: 'POST', body: JSON.stringify({ token, platform }) }),
+
+  // fx
+  fxRates: (base = 'USD') => request<{ base: string; rates: Record<string, number> }>(`/fx/rates?base=${base}`),
+
+  // invites
+  pendingInvites: (groupId: string) => request<any[]>(`/groups/${groupId}/invites`),
+  cancelInvite: (groupId: string, inviteId: string) =>
+    request<any>(`/groups/${groupId}/invites/${inviteId}`, { method: 'DELETE' }),
+
   // dashboard / activity / ai
   dashboard: () => request<any>(`/dashboard`),
   activity: () => request<any[]>(`/activity`),

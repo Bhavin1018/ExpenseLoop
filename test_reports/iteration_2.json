@@ -1,0 +1,69 @@
+{
+  "summary": "Iteration 2: validated pending-invite fix, notifications, push tokens, FX, admin, onboarding, animated splash, inbox. Regression suite from iteration 1 still 31/31 GREEN. New iteration 2 suite 25/26 (only /admin static HTML route blocked by k8s ingress, see RCA). Frontend: splash -> login OK; signup -> /onboarding (3 slides + Skip + Next) -> tabs OK; onboarding_done persistence verified (no re-show on relaunch); bell -> /inbox empty state renders.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "GET /admin (no /api prefix) via public URL",
+        "issue": "Returns 404 publicly because the Kubernetes ingress only routes paths starting with /api to backend:8001; everything else goes to expo:3000 (which doesn't have an /admin route). The endpoint works on the in-cluster port (curl http://localhost:8001/admin -> 200). Recommendation: expose the admin HTML under an /api-prefixed path, e.g. mount at GET /api/admin/panel, or serve admin.html through the FastAPI api router as HTMLResponse. Otherwise the static admin web app is inaccessible to end users in this deployment."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "app/inbox.tsx",
+        "issue": "Empty-state container has no testID (visually fine: 'You're all caught up'). Add testID=\"inbox-empty\" for stability of future tests.",
+        "testID": "inbox-empty (missing)",
+        "priority": "LOW"
+      },
+      {
+        "component": "app/inbox.tsx",
+        "issue": "Mark-all-read button testID is `inbox-mark-all` (works); review_request mentioned `inbox-mark-all-read` — minor naming discrepancy. Functionality works.",
+        "testID": "inbox-mark-all (present)",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "global",
+        "issues": [
+          "Repeated 'shadow*' style props deprecation warnings (RN Web 0.19+). Migrate to boxShadow.",
+          "[expo-notifications] 'Listening to push token changes is not yet fully supported on web' warning - expected on web; native is fine."
+        ]
+      }
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration2.py",
+    "/app/backend/tests/test_expenseloop.py",
+    "/app/test_reports/pytest/iteration2_results.xml",
+    "/app/test_reports/pytest/regression_results.xml"
+  ],
+  "action_items": [
+    "Expose admin HTML under an /api-prefixed path (e.g. GET /api/admin/panel returning HTMLResponse) so it is reachable through the k8s ingress. The current /admin route only works on the internal cluster port.",
+    "Optional: add testID=\"inbox-empty\" to the empty-state View in app/inbox.tsx for testability.",
+    "Optional: align testID naming inbox-mark-all -> inbox-mark-all-read (or update docs)."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 1024 lines (was 738). Strongly recommend splitting into routers (auth, groups, expenses, settlements, notifications, fx, admin) and services (balances, llm, fx_cache). Threshold >700 LOC.",
+    "_notify_user fires Expo push via httpx inside the request lifecycle; on slow exp.host this could add latency to every notify (~8s timeout). Consider offloading to a BackgroundTasks call so user-facing endpoints return quickly.",
+    "_get_rates uses module-level _fx_cache dict — fine for single-worker uvicorn but not safe across multiple workers; consider redis or motor-backed cache if scaling out.",
+    "Admin role check uses both ADMIN_EMAILS set and user.role=='admin'. Two sources of truth; consider hardening by removing the email allowlist after seeding role properly.",
+    "_log_activity in create_settlement now passes the (cleaned) doc directly; pattern is OK but consider a small insert_clean helper to enforce _id stripping uniformly."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration2.py (new test file, 26 tests covering invites, notifications, push, fx, admin)"
+  ],
+  "success_rate": {
+    "backend": "98% (56/57 across both suites; only failure is /admin public URL routing — not a code bug)",
+    "frontend": "~95% (animated splash -> login -> signup -> 3-step onboarding -> tabs -> bell -> /inbox empty state, all verified; onboarding_done persistence verified; group-detail pending-invite chip not visually validated in this run since flow requires creating group + invite via UI, but backend covers the data path)"
+  },
+  "seed_data_creation": "Each pytest run creates fresh uuid-suffixed users + a TEST_ group and cleans up the group at the end. Admin user (admin@expenseloop.app / AdminPass123!) is seeded once on backend startup and is required for admin tests.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use BASE_URL = EXPO_PUBLIC_BACKEND_URL from /app/frontend/.env. Run both suites: pytest /app/backend/tests/ -v. Key testIDs: signup-name-input, signup-email-input, signup-password-input, signup-submit-button, onboarding-skip, onboarding-next, home-inbox-btn (NOT home-inbox-bell), inbox-back, inbox-mark-all (NOT inbox-mark-all-read), inbox-item-{id}. After signup, route is /onboarding; after onboarding-skip or 3x onboarding-next, route is /. The onboarding_done flag is persisted (localStorage on web). Public /admin returns 404; main agent should re-expose under /api.",
+  "rca_of_issue": "Public /admin → 404 RCA: The Kubernetes ingress for this preview environment only forwards path prefixes starting with /api to the backend pod (port 8001); all other paths are routed to the Expo web app (port 3000). The FastAPI route @app.get('/admin') is mounted at the app root (no /api prefix), so it never reaches the backend through the public ingress. Curl shows: GET https://split-ai-demo.preview.emergentagent.com/admin -> 404; GET http://localhost:8001/admin -> 200. Mitigation: define the admin HTML route inside the /api router, e.g. @api.get('/admin/panel', response_class=HTMLResponse). The user-facing URL becomes /api/admin/panel which the ingress will route correctly. Alternatively, keep both routes and document the /api/... URL as the canonical public one."
+}

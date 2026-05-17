@@ -1,26 +1,29 @@
-import { useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
+import { storage } from '@/src/utils/storage';
 import { useAuth } from '@/src/auth';
-import { colors } from '@/src/theme';
+import { registerForPush } from '@/src/push';
+import { AnimatedSplash } from '@/src/components/AnimatedSplash';
 
 export default function Index() {
   const router = useRouter();
   const { user, loading } = useAuth();
+  const [splashDone, setSplashDone] = useState(false);
 
   useEffect(() => {
-    if (loading) return;
-    if (user) router.replace('/(tabs)');
-    else router.replace('/(auth)/login');
-  }, [loading, user, router]);
+    if (loading || !splashDone) return;
+    (async () => {
+      if (user) {
+        const done = await storage.getItem<boolean>('onboarding_done', false);
+        if (!done) router.replace('/onboarding');
+        else router.replace('/(tabs)');
+        // best-effort push registration
+        registerForPush().catch(() => {});
+      } else {
+        router.replace('/(auth)/login');
+      }
+    })();
+  }, [loading, user, splashDone, router]);
 
-  return (
-    <View style={styles.container} testID="splash-screen">
-      <ActivityIndicator color={colors.primary} size="large" />
-    </View>
-  );
+  return <AnimatedSplash onDone={() => setSplashDone(true)} />;
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
-});

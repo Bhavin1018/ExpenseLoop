@@ -186,6 +186,7 @@ async def register(body: RegisterIn):
         "avatar_color": _avatar_color(uid),
     }
     await db.users.insert_one(user_doc)
+    await _claim_pending_invites(uid, body.email.lower())
     safe = {k: v for k, v in user_doc.items() if k != "password_hash"}
     safe.pop("_id", None)
     return {"token": make_token(uid), "user": safe}
@@ -196,6 +197,7 @@ async def login(body: LoginIn):
     user = await db.users.find_one({"email": body.email.lower()})
     if not user or not verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    await _claim_pending_invites(user["id"], user["email"])
     user.pop("_id", None)
     user.pop("password_hash", None)
     return {"token": make_token(user["id"]), "user": user}
@@ -263,16 +265,70 @@ async def add_member(group_id: str, body: GroupMemberIn, user=Depends(get_curren
     g = await db.groups.find_one({"id": group_id, "members": user["id"]})
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
-    target = await db.users.find_one({"email": body.email.lower()}, {"_id": 0, "password_hash": 0})
-    if not target:
-        raise HTTPException(status_code=404, detail="User with that email not found")
-    if target["id"] in g["members"]:
-        raise HTTPException(status_code=400, detail="User already in group")
-    await db.groups.update_one({"id": group_id}, {"$addToSet": {"members": target["id"]}})
-    await _log_activity(group_id, user["id"], "member_added", {"member_id": target["id"], "member_name": target["name"]})
-    g["members"].append(target["id"])
+    email = body.email.lower().strip()
+    target = await db.users.find_one({"email": email}, {"_id": 0, "password_hash": 0})
+    if target:
+        if target["id"] in g["members"]:
+            raise HTTPException(status_code=400, detail="User already in group")
+        await db.groups.update_one({"id": group_id}, {"$addToSet": {"members": target["id"]}})
+        await _log_activity(group_id, user["id"], "member_added", {"member_id": target["id"], "member_name": target["name"]})
+        await _notify_user(target["id"], "group_invite",
+            f"Added to {g['name']}",
+            f"{user['name']} added you to {g['name']}.",
+            {"group_id": group_id})
+        g["members"].append(target["id"])
+    else:
+        # Pending invite — auto-claimed at register/login
+        existing = await db.pending_invites.find_one({"group_id": group_id, "email": email})
+        if existing:
+            raise HTTPException(status_code=400, detail="Already invited")
+        invite = {
+            "id": new_id(),
+            "group_id": group_id,
+            "email": email,
+            "invited_by": user["id"],
+            "invited_by_name": user["name"],
+            "group_name": g["name"],
+            "created_at": now_utc().isoformat(),
+        }
+        await db.pending_invites.insert_one(invite)
+        await _log_activity(group_id, user["id"], "invite_pending", {"email": email})
     g.pop("_id", None)
     return await _hydrate_group(g, user["id"])
+
+
+@api.get("/groups/{group_id}/invites")
+async def list_pending_invites(group_id: str, user=Depends(get_current_user)):
+    g = await db.groups.find_one({"id": group_id, "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=404, detail="Group not found")
+    invites = await db.pending_invites.find({"group_id": group_id}, {"_id": 0}).to_list(100)
+    return invites
+
+
+@api.delete("/groups/{group_id}/invites/{invite_id}")
+async def cancel_pending_invite(group_id: str, invite_id: str, user=Depends(get_current_user)):
+    g = await db.groups.find_one({"id": group_id, "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=404, detail="Group not found")
+    await db.pending_invites.delete_one({"id": invite_id, "group_id": group_id})
+    return {"ok": True}
+
+
+async def _claim_pending_invites(user_id: str, email: str) -> None:
+    """When a user registers/logs in, auto-add them to any groups they were invited to."""
+    invites = await db.pending_invites.find({"email": email.lower()}, {"_id": 0}).to_list(100)
+    for inv in invites:
+        g = await db.groups.find_one({"id": inv["group_id"]})
+        if g and user_id not in g.get("members", []):
+            await db.groups.update_one({"id": inv["group_id"]}, {"$addToSet": {"members": user_id}})
+            await _log_activity(inv["group_id"], user_id, "member_joined", {"member_id": user_id, "via": "pending_invite"})
+            await _notify_user(user_id, "group_joined",
+                f"You joined {inv['group_name']}",
+                f"You were invited by {inv['invited_by_name']}.",
+                {"group_id": inv["group_id"]})
+    if invites:
+        await db.pending_invites.delete_many({"email": email.lower()})
 
 
 @api.delete("/groups/{group_id}")
@@ -382,6 +438,13 @@ async def create_expense(body: ExpenseIn, user=Depends(get_current_user)):
     await _log_activity(body.group_id, user["id"], "expense_created", {
         "expense_id": eid, "description": body.description, "amount": body.amount, "currency": body.currency,
     })
+    # Notify all OTHER group members
+    for mid in group["members"]:
+        if mid != user["id"]:
+            await _notify_user(mid, "expense_added",
+                f"New expense in {group['name']}",
+                f"{user['name']} added {body.description} ({body.currency} {body.amount:.2f}).",
+                {"group_id": body.group_id, "expense_id": eid})
     doc.pop("_id", None)
     return doc
 
@@ -449,6 +512,12 @@ async def create_settlement(body: SettlementIn, user=Depends(get_current_user)):
     await db.settlements.insert_one(doc)
     doc.pop("_id", None)
     await _log_activity(body.group_id, user["id"], "settlement", doc)
+    # Notify the payee
+    if body.to_user != user["id"]:
+        await _notify_user(body.to_user, "settled_up",
+            "You've been paid",
+            f"{user['name']} settled {body.currency} {body.amount:.2f} with you.",
+            {"group_id": body.group_id})
     return doc
 
 
@@ -709,6 +778,207 @@ def _fallback_insights(summary: dict) -> list[dict]:
     ]
 
 
+# ---------- notifications & push ----------
+async def _notify_user(user_id: str, ntype: str, title: str, body: str, data: dict | None = None) -> None:
+    doc = {
+        "id": new_id(),
+        "user_id": user_id,
+        "type": ntype,
+        "title": title,
+        "body": body,
+        "data": data or {},
+        "read_at": None,
+        "created_at": now_utc().isoformat(),
+    }
+    await db.notifications.insert_one(doc)
+    # best-effort push
+    try:
+        user = await db.users.find_one({"id": user_id}, {"_id": 0, "push_tokens": 1})
+        tokens = (user or {}).get("push_tokens") or []
+        if tokens:
+            import httpx
+            messages = [{
+                "to": t, "title": title, "body": body, "data": data or {}, "sound": "default",
+            } for t in tokens]
+            async with httpx.AsyncClient(timeout=8) as client:
+                await client.post("https://exp.host/--/api/v2/push/send", json=messages,
+                    headers={"Accept": "application/json", "Content-Type": "application/json"})
+    except Exception as e:
+        log.info(f"Push delivery skipped: {e}")
+
+
+class PushTokenIn(BaseModel):
+    token: str = Field(min_length=4, max_length=200)
+    platform: str | None = None
+
+
+@api.post("/push/register-token")
+async def register_push_token(body: PushTokenIn, user=Depends(get_current_user)):
+    await db.users.update_one({"id": user["id"]}, {"$addToSet": {"push_tokens": body.token}})
+    return {"ok": True}
+
+
+@api.post("/push/unregister-token")
+async def unregister_push_token(body: PushTokenIn, user=Depends(get_current_user)):
+    await db.users.update_one({"id": user["id"]}, {"$pull": {"push_tokens": body.token}})
+    return {"ok": True}
+
+
+@api.get("/notifications")
+async def list_notifications(user=Depends(get_current_user)):
+    items = await db.notifications.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).limit(200).to_list(200)
+    unread = sum(1 for n in items if not n.get("read_at"))
+    return {"items": items, "unread": unread}
+
+
+@api.post("/notifications/{notification_id}/read")
+async def mark_notification_read(notification_id: str, user=Depends(get_current_user)):
+    await db.notifications.update_one(
+        {"id": notification_id, "user_id": user["id"]},
+        {"$set": {"read_at": now_utc().isoformat()}},
+    )
+    return {"ok": True}
+
+
+@api.post("/notifications/read-all")
+async def mark_all_read(user=Depends(get_current_user)):
+    await db.notifications.update_many(
+        {"user_id": user["id"], "read_at": None},
+        {"$set": {"read_at": now_utc().isoformat()}},
+    )
+    return {"ok": True}
+
+
+# ---------- FX (open.er-api.com) ----------
+_fx_cache: dict[str, Any] = {"rates": None, "fetched_at": None}
+
+
+async def _get_rates(base: str = "USD") -> dict[str, float]:
+    """Daily rates from open.er-api.com (no key). Cached in-process for 6 hours."""
+    import time, httpx
+    base = base.upper()
+    now_ts = time.time()
+    cached = _fx_cache.get(base)
+    if cached and now_ts - cached["t"] < 6 * 3600:
+        return cached["rates"]
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            r = await client.get(f"https://open.er-api.com/v6/latest/{base}")
+            data = r.json()
+            rates = data.get("rates") or {}
+            if rates:
+                _fx_cache[base] = {"t": now_ts, "rates": rates}
+                return rates
+    except Exception as e:
+        log.warning(f"FX fetch failed: {e}")
+    return _fx_cache.get(base, {}).get("rates", {base: 1.0})
+
+
+@api.get("/fx/rates")
+async def fx_rates(base: str = "USD"):
+    rates = await _get_rates(base)
+    return {"base": base.upper(), "rates": rates, "updated_at": now_utc().isoformat()}
+
+
+@api.get("/fx/convert")
+async def fx_convert(amount: float, from_: str = "USD", to: str = "USD"):
+    if from_.upper() == to.upper():
+        return {"converted": amount, "rate": 1.0}
+    rates = await _get_rates(from_)
+    rate = float(rates.get(to.upper(), 0))
+    if not rate:
+        raise HTTPException(status_code=400, detail=f"Rate not available for {from_}->{to}")
+    return {"converted": round(amount * rate, 2), "rate": rate}
+
+
+# alias param name (FastAPI doesn't allow `from` as kwarg)
+@api.get("/fx/convert-from")
+async def fx_convert_from(amount: float, source: str = "USD", target: str = "USD"):
+    return await fx_convert(amount=amount, from_=source, to=target)
+
+
+# ---------- admin ----------
+ADMIN_EMAILS = {"admin@expenseloop.app"}
+
+
+def _is_admin(user: dict) -> bool:
+    return user.get("role") == "admin" or user["email"] in ADMIN_EMAILS
+
+
+@api.get("/admin/overview")
+async def admin_overview(user=Depends(get_current_user)):
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin only")
+    users_count = await db.users.count_documents({})
+    groups_count = await db.groups.count_documents({})
+    exp_count = await db.expenses.count_documents({})
+    settle_count = await db.settlements.count_documents({})
+    # 30d volume in USD-equivalent (best-effort, raw sum if rates unavailable)
+    cutoff = (now_utc() - timedelta(days=30)).isoformat()
+    rates_usd = await _get_rates("USD")  # source for any-currency -> USD reciprocal
+    total_volume_usd = 0.0
+    async for e in db.expenses.find({"date": {"$gte": cutoff}}, {"_id": 0}):
+        cur = e.get("currency", "USD").upper()
+        if cur == "USD":
+            total_volume_usd += float(e["amount"])
+        else:
+            r = float(rates_usd.get(cur, 0))
+            if r > 0:
+                total_volume_usd += float(e["amount"]) / r
+    # top groups by total spend (last 30d)
+    pipeline = [
+        {"$match": {"date": {"$gte": cutoff}}},
+        {"$group": {"_id": "$group_id", "total": {"$sum": "$amount"}, "count": {"$sum": 1}}},
+        {"$sort": {"total": -1}},
+        {"$limit": 10},
+    ]
+    top_raw = await db.expenses.aggregate(pipeline).to_list(20)
+    gids = [x["_id"] for x in top_raw]
+    gmap = {g["id"]: g async for g in db.groups.find({"id": {"$in": gids}}, {"_id": 0})}
+    top_groups = [
+        {"group_id": x["_id"], "name": gmap.get(x["_id"], {}).get("name", "—"),
+         "currency": gmap.get(x["_id"], {}).get("currency", "USD"),
+         "total": round(x["total"], 2), "count": x["count"]}
+        for x in top_raw
+    ]
+    # user growth: new users per day (last 14d)
+    growth: dict[str, int] = {}
+    async for u in db.users.find({}, {"_id": 0, "created_at": 1}):
+        day = (u.get("created_at") or "")[:10]
+        growth[day] = growth.get(day, 0) + 1
+    growth_list = [{"date": k, "count": v} for k, v in sorted(growth.items())][-14:]
+    return {
+        "users": users_count,
+        "groups": groups_count,
+        "expenses": exp_count,
+        "settlements": settle_count,
+        "volume_30d_usd": round(total_volume_usd, 2),
+        "top_groups": top_groups,
+        "user_growth": growth_list,
+    }
+
+
+@api.get("/admin/users")
+async def admin_users(user=Depends(get_current_user), limit: int = 200):
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin only")
+    items = await db.users.find({}, {"_id": 0, "password_hash": 0}).sort("created_at", -1).limit(limit).to_list(limit)
+    return items
+
+
+# Serve a tiny static admin web app at /admin (separate from /api).
+from fastapi.responses import HTMLResponse
+ADMIN_HTML_PATH = ROOT_DIR / "admin.html"
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_panel():
+    try:
+        return HTMLResponse(ADMIN_HTML_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return HTMLResponse("<h1>Admin panel missing</h1>", status_code=500)
+
+
 # ---------- app wiring ----------
 app.include_router(api)
 
@@ -729,6 +999,22 @@ async def on_startup():
     await db.expenses.create_index("date")
     await db.settlements.create_index("group_id")
     await db.activity.create_index("group_id")
+    await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+    await db.pending_invites.create_index("email")
+    await db.pending_invites.create_index("group_id")
+    # Seed admin if not present
+    if not await db.users.find_one({"email": "admin@expenseloop.app"}):
+        await db.users.insert_one({
+            "id": new_id(),
+            "email": "admin@expenseloop.app",
+            "name": "ExpenseLoop Admin",
+            "default_currency": "USD",
+            "password_hash": hash_password("AdminPass123!"),
+            "role": "admin",
+            "created_at": now_utc().isoformat(),
+            "avatar_color": "#1E3A2B",
+        })
+        log.info("Seeded admin user admin@expenseloop.app / AdminPass123!")
     log.info("ExpenseLoop API ready")
 
 

@@ -39,7 +39,7 @@ export default function Signup() {
     try {
       Keyboard.dismiss();
       await register(email.trim(), password, name.trim(), currency);
-      router.replace('/(tabs)');
+      router.replace('/onboarding');
     } catch (e: any) {
       setError(e.message || 'Could not create account');
     } finally {
