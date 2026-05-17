@@ -80,7 +80,7 @@ export default function Inbox() {
           />
         }
         ListEmptyComponent={
-          <Card>
+          <Card testID="inbox-empty">
             <View style={{ alignItems: 'center', paddingVertical: spacing.lg }}>
               <View style={[styles.emptyIcon]}>
                 <Feather name="bell" size={28} color={colors.textTertiary} />

@@ -966,17 +966,24 @@ async def admin_users(user=Depends(get_current_user), limit: int = 200):
     return items
 
 
-# Serve a tiny static admin web app at /admin (separate from /api).
+# Serve a tiny static admin web app at /api/admin (separate from data routes).
 from fastapi.responses import HTMLResponse
 ADMIN_HTML_PATH = ROOT_DIR / "admin.html"
 
 
-@app.get("/admin", response_class=HTMLResponse)
+@api.get("/admin", response_class=HTMLResponse)
 async def admin_panel():
     try:
         return HTMLResponse(ADMIN_HTML_PATH.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return HTMLResponse("<h1>Admin panel missing</h1>", status_code=500)
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def admin_panel_alias():
+    # Local-only convenience: hitting /admin directly on the backend host.
+    # In production behind K8s ingress, /admin is not routed → use /api/admin instead.
+    return await admin_panel()
 
 
 # ---------- app wiring ----------
