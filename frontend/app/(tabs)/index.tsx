@@ -56,6 +56,13 @@ export default function Home() {
     );
   }
 
+  const greeting = () => {
+    const h = new Date().getHours();
+    const period = h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+    const name = user?.name?.split(' ')[0];
+    return name ? `${period}, ${name}` : period;
+  };
+
   const cur = dash?.currency || user?.default_currency || 'USD';
   const net = dash?.net ?? 0;
   const youOwe = dash?.you_owe ?? 0;
@@ -69,20 +76,17 @@ export default function Home() {
         contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
       >
-        {/* Top bar */}
+        {/* Top bar — just inbox bell (profile lives in bottom nav) */}
         <View style={styles.topBar}>
           <View>
-            <Txt variant="bodySm" color={colors.textSecondary}>Welcome back</Txt>
-            <Txt variant="h3" testID="home-greeting">{user?.name?.split(' ')[0] || 'there'}</Txt>
+            <Txt variant="overline" color={colors.textTertiary}>ExpenseLoop</Txt>
+            <Txt variant="h2" style={{ marginTop: 2 }} testID="home-greeting">
+              {greeting()}
+            </Txt>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <TouchableOpacity onPress={() => router.push('/inbox')} style={styles.bellBtn} testID="home-inbox-btn">
-              <Feather name="bell" size={20} color={colors.textPrimary} />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push('/(tabs)/profile')} testID="home-profile-btn">
-              <Avatar name={user?.name || '?'} color={user?.avatar_color} />
-            </TouchableOpacity>
-          </View>
+          <TouchableOpacity onPress={() => router.push('/inbox')} style={styles.bellBtn} testID="home-inbox-btn">
+            <Feather name="bell" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
         </View>
 
         {/* Balance hero */}
