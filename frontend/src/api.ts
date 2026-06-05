@@ -11,6 +11,13 @@ export type User = {
   avatar_color?: string;
 };
 
+export type OcrReceiptResult = {
+  description: string;
+  amount: number;
+  currency: string;
+  category: string;
+};
+
 async function getToken(): Promise<string | null> {
   return await storage.secureGet<string>(TOKEN_KEY, '');
 }
@@ -100,4 +107,6 @@ export const api = {
   categorize: (description: string, amount?: number) =>
     request<{ category: string }>(`/ai/categorize`, { method: 'POST', body: JSON.stringify({ description, amount }) }),
   insights: () => request<{ insights: { title: string; body: string }[]; summary?: any }>(`/ai/insights`),
+  ocrReceipt: (image_base64: string, mime_type = 'image/jpeg') =>
+    request<OcrReceiptResult>(`/ai/ocr-receipt`, { method: 'POST', body: JSON.stringify({ image_base64, mime_type }) }),
 };

@@ -16,7 +16,9 @@
       "buildNumber": "1",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSUserNotificationsUsageDescription": "Get notified when friends add expenses or settle up."
+        "NSUserNotificationsUsageDescription": "Get notified when friends add expenses or settle up.",
+        "NSCameraUsageDescription": "Scan receipts to auto-fill expense details.",
+        "NSPhotoLibraryUsageDescription": "Pick a receipt photo to auto-fill expense details."
       }
     },
     "android": {
@@ -29,7 +31,10 @@
       "edgeToEdgeEnabled": true,
       "permissions": [
         "android.permission.INTERNET",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES"
       ]
     },
     "web": {
@@ -53,6 +58,13 @@
         {
           "icon": "./assets/images/icon.png",
           "color": "#1E3A2B"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Pick a receipt photo to auto-fill expense details.",
+          "cameraPermission": "Scan receipts to auto-fill expense details."
         }
       ]
     ],

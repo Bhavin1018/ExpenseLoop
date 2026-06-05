@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   View, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform,
-  ActivityIndicator, Alert, TextInput, FlatList,
+  ActivityIndicator, Alert, TextInput, FlatList, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { Txt } from '@/src/components/Txt';
 import { Card } from '@/src/components/Card';
 import { Avatar } from '@/src/components/Avatar';
@@ -41,8 +42,10 @@ export default function NewExpense() {
   const [exactShares, setExactShares] = useState<Record<string, string>>({});
   const [pctShares, setPctShares] = useState<Record<string, string>>({});
   const [aiBusy, setAiBusy] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [groupPickerOpen, setGroupPickerOpen] = useState(false);
+  const [scanMenuOpen, setScanMenuOpen] = useState(false);
 
   useEffect(() => {
     api.groups().then((g) => {
@@ -87,6 +90,57 @@ export default function NewExpense() {
       Alert.alert('AI', e.message || 'Could not categorize');
     } finally {
       setAiBusy(false);
+    }
+  };
+
+  const pickAndScanReceipt = async (useCamera: boolean) => {
+    setScanMenuOpen(false);
+    try {
+      let result;
+      if (useCamera) {
+        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission needed', 'Camera access is required to scan receipts.');
+          return;
+        }
+        result = await ImagePicker.launchCameraAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.7,
+          base64: true,
+        });
+      } else {
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission needed', 'Photo library access is required to pick a receipt.');
+          return;
+        }
+        result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          quality: 0.7,
+          base64: true,
+        });
+      }
+
+      if (result.canceled || !result.assets?.[0]?.base64) return;
+
+      const asset = result.assets[0];
+      const mimeType = asset.mimeType || 'image/jpeg';
+
+      setOcrBusy(true);
+      try {
+        const ocr = await api.ocrReceipt(asset.base64!, mimeType);
+        if (ocr.description) setDescription(ocr.description);
+        if (ocr.amount > 0) setAmount(String(ocr.amount));
+        if (ocr.currency) setCurrency(ocr.currency);
+        if (ocr.category) setCategory(ocr.category);
+        Alert.alert('Receipt scanned', 'Details filled in — review and adjust before saving.');
+      } catch (e: any) {
+        Alert.alert('Scan failed', e.message || 'Could not read the receipt. Please fill in manually.');
+      } finally {
+        setOcrBusy(false);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e.message || 'Something went wrong');
     }
   };
 
@@ -142,8 +196,29 @@ export default function NewExpense() {
             <Feather name="x" size={22} color={colors.textPrimary} />
           </TouchableOpacity>
           <Txt variant="h4">Add expense</Txt>
-          <View style={styles.iconBtn} />
+          {/* Receipt scan button */}
+          <TouchableOpacity
+            onPress={() => setScanMenuOpen(true)}
+            style={styles.iconBtn}
+            testID="new-expense-scan-receipt"
+            disabled={ocrBusy}
+          >
+            {ocrBusy
+              ? <ActivityIndicator size="small" color={colors.aiAccent} />
+              : <Feather name="camera" size={22} color={colors.aiAccent} />
+            }
+          </TouchableOpacity>
         </View>
+
+        {/* OCR busy overlay banner */}
+        {ocrBusy && (
+          <View style={styles.ocrBanner}>
+            <ActivityIndicator size="small" color={colors.textInverse} />
+            <Txt variant="bodySm" color={colors.textInverse} style={{ marginLeft: spacing.sm }}>
+              Scanning receipt with AI…
+            </Txt>
+          </View>
+        )}
 
         <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
           {/* Group selector */}
@@ -352,7 +427,42 @@ export default function NewExpense() {
           <Button title="Save expense" onPress={submit} loading={loading} fullWidth testID="new-expense-submit" />
         </View>
       </KeyboardAvoidingView>
+
       <CurrencyPicker value={currency} onChange={setCurrency} open={pickerOpen} onClose={() => setPickerOpen(false)} />
+
+      {/* Receipt scan source picker */}
+      <Modal
+        visible={scanMenuOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setScanMenuOpen(false)}
+      >
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setScanMenuOpen(false)}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHandle} />
+            <Txt variant="h4" style={{ marginBottom: spacing.lg }}>Scan receipt</Txt>
+            <TouchableOpacity style={styles.sheetRow} onPress={() => pickAndScanReceipt(true)}>
+              <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft, marginRight: spacing.md }]}>
+                <Feather name="camera" size={20} color={colors.primary} />
+              </View>
+              <View>
+                <Txt variant="bodyLg" style={{ fontWeight: '600' }}>Take a photo</Txt>
+                <Txt variant="bodySm" color={colors.textSecondary}>Use camera to capture receipt</Txt>
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetRow} onPress={() => pickAndScanReceipt(false)}>
+              <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft, marginRight: spacing.md }]}>
+                <Feather name="image" size={20} color={colors.primary} />
+              </View>
+              <View>
+                <Txt variant="bodyLg" style={{ fontWeight: '600' }}>Choose from library</Txt>
+                <Txt variant="bodySm" color={colors.textSecondary}>Pick an existing receipt photo</Txt>
+              </View>
+            </TouchableOpacity>
+            <Button title="Cancel" variant="secondary" onPress={() => setScanMenuOpen(false)} fullWidth style={{ marginTop: spacing.md }} />
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -408,5 +518,24 @@ const styles = StyleSheet.create({
   footer: {
     position: 'absolute', bottom: 0, left: 0, right: 0, padding: spacing.lg,
     backgroundColor: colors.bg, borderTopWidth: 1, borderTopColor: colors.border,
+  },
+  ocrBanner: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: colors.aiAccent, paddingVertical: spacing.sm, paddingHorizontal: spacing.lg,
+  },
+  modalOverlay: {
+    flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: colors.bg, borderTopLeftRadius: radii.xl, borderTopRightRadius: radii.xl,
+    padding: spacing.lg, paddingBottom: 40,
+  },
+  modalHandle: {
+    width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border,
+    alignSelf: 'center', marginBottom: spacing.md,
+  },
+  sheetRow: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
 });

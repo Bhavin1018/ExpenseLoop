@@ -163,6 +163,11 @@ class CategorizeIn(BaseModel):
     amount: float | None = None
 
 
+class OcrReceiptIn(BaseModel):
+    image_base64: str
+    mime_type: str = "image/jpeg"
+
+
 # ---------- routes: health ----------
 @api.get("/")
 async def root():
@@ -693,6 +698,76 @@ async def ai_categorize(body: CategorizeIn, user=Depends(get_current_user)):
         log.warning(f"AI categorize failed: {e}")
         cat = "general"
     return {"category": cat}
+
+
+@api.post("/ai/ocr-receipt")
+async def ai_ocr_receipt(body: OcrReceiptIn, user=Depends(get_current_user)):
+    """Extract expense details from a receipt image using Claude Vision."""
+    import json, re
+    from emergentintegrations.llm.chat import LlmChat, UserMessage
+
+    prompt = (
+        "Extract expense details from this receipt image. "
+        "Return ONLY a valid JSON object with these exact fields:\n"
+        "- description: merchant name or brief item description (string, max 60 chars)\n"
+        "- amount: total amount paid (number, no currency symbol)\n"
+        "- currency: 3-letter ISO currency code (string, e.g. USD, EUR, GBP; default USD)\n"
+        f"- category: one of [{', '.join(CATEGORIES)}]\n"
+        "If a field is not visible, use null for optional fields or 0 for amount. "
+        "Return ONLY the JSON object, no other text.\n"
+        'Example: {"description": "Starbucks Coffee", "amount": 8.50, "currency": "USD", "category": "food"}'
+    )
+
+    try:
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"expenseloop-ocr-{new_id()}",
+            system_message="You are a precise receipt data extractor. Always respond with valid JSON only.",
+        ).with_model("anthropic", "claude-sonnet-4-5-20250929")
+
+        # Build multimodal message: image + text prompt
+        msg = UserMessage(
+            content=[
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": body.mime_type,
+                        "data": body.image_base64,
+                    },
+                },
+                {"type": "text", "text": prompt},
+            ]
+        )
+        resp = await chat.send_message(msg)
+    except Exception as e:
+        log.warning(f"OCR receipt LLM call failed: {e}")
+        raise HTTPException(status_code=422, detail="Could not process receipt image. Please fill in the details manually.")
+
+    text = (resp or "").strip()
+    m = re.search(r"\{.*?\}", text, re.DOTALL)
+    if not m:
+        raise HTTPException(status_code=422, detail="Could not extract details from this receipt.")
+
+    try:
+        data = json.loads(m.group(0))
+        category = str(data.get("category") or "general").lower().strip()
+        if category not in CATEGORIES:
+            category = "general"
+        amount = 0.0
+        try:
+            amount = round(float(data.get("amount") or 0), 2)
+        except (TypeError, ValueError):
+            pass
+        return {
+            "description": str(data.get("description") or "").strip()[:100],
+            "amount": amount,
+            "currency": str(data.get("currency") or "USD").upper()[:3],
+            "category": category,
+        }
+    except Exception as e:
+        log.warning(f"OCR JSON parse failed: {e}; raw: {text[:200]}")
+        raise HTTPException(status_code=422, detail="Could not parse receipt data.")
 
 
 @api.get("/ai/insights")
