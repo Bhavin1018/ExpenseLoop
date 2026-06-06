@@ -22,7 +22,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const tok = await storage.secureGet<string>('auth_token', '');
     if (tok) {
       try {
-        const u = await api.me();
+        const u = await Promise.race([
+          api.me(),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('timeout')), 8000)
+          ),
+        ]);
         setUser(u);
       } catch {
         await setToken(null);

@@ -4,8 +4,10 @@ All routes are prefixed with /api.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,10 +16,13 @@ from typing import Any, Literal
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, EmailStr, Field
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from starlette.middleware.cors import CORSMiddleware
 
 ROOT_DIR = Path(__file__).parent
@@ -29,6 +34,9 @@ JWT_SECRET = os.environ["JWT_SECRET"]
 JWT_ALGO = os.environ.get("JWT_ALGO", "HS256")
 JWT_EXPIRE_HOURS = int(os.environ.get("JWT_EXPIRE_HOURS", "720"))
 EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get(
+    "ALLOWED_ORIGINS", "http://localhost:8081,http://localhost:19006"
+).split(",")]
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -36,6 +44,10 @@ db = client[DB_NAME]
 app = FastAPI(title="ExpenseLoop API")
 api = APIRouter(prefix="/api")
 auth_scheme = HTTPBearer(auto_error=False)
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 log = logging.getLogger("expenseloop")
@@ -95,7 +107,7 @@ async def get_current_user(
 # ---------- models ----------
 class RegisterIn(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6)
+    password: str = Field(min_length=8)
     name: str = Field(min_length=1, max_length=80)
     default_currency: str = "USD"
 
@@ -164,8 +176,27 @@ class CategorizeIn(BaseModel):
 
 
 class OcrReceiptIn(BaseModel):
-    image_base64: str
+    image_base64: str = Field(max_length=5_242_880)
     mime_type: str = "image/jpeg"
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordIn(BaseModel):
+    token: str
+    new_password: str = Field(min_length=8)
+
+
+class ExpenseUpdate(BaseModel):
+    description: str | None = Field(None, min_length=1, max_length=140)
+    amount: float | None = Field(None, gt=0)
+    category: str | None = None
+    notes: str | None = None
+    split_method: Literal["equal", "exact", "percentage", "shares"] | None = None
+    participants: list[str] | None = None
+    shares: list[SplitShare] | None = None
 
 
 # ---------- routes: health ----------
@@ -176,7 +207,8 @@ async def root():
 
 # ---------- routes: auth ----------
 @api.post("/auth/register", response_model=AuthOut)
-async def register(body: RegisterIn):
+@limiter.limit("5/minute")
+async def register(request: Request, body: RegisterIn):
     existing = await db.users.find_one({"email": body.email.lower()})
     if existing:
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -198,7 +230,8 @@ async def register(body: RegisterIn):
 
 
 @api.post("/auth/login", response_model=AuthOut)
-async def login(body: LoginIn):
+@limiter.limit("10/minute")
+async def login(request: Request, body: LoginIn):
     user = await db.users.find_one({"email": body.email.lower()})
     if not user or not verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
@@ -223,6 +256,64 @@ async def update_me(body: UserUpdate, user=Depends(get_current_user)):
     if update:
         await db.users.update_one({"id": user["id"]}, {"$set": update})
     return await db.users.find_one({"id": user["id"]}, {"_id": 0, "password_hash": 0})
+
+
+@api.delete("/auth/me")
+async def delete_account(user=Depends(get_current_user)):
+    uid = user["id"]
+    # Remove from all groups; delete groups where user is the sole member
+    groups = await db.groups.find({"members": uid}, {"_id": 0}).to_list(500)
+    for g in groups:
+        members = g.get("members", [])
+        if len(members) <= 1:
+            await db.groups.delete_one({"id": g["id"]})
+            await db.expenses.delete_many({"group_id": g["id"]})
+            await db.settlements.delete_many({"group_id": g["id"]})
+            await db.activity.delete_many({"group_id": g["id"]})
+        else:
+            await db.groups.update_one({"id": g["id"]}, {"$pull": {"members": uid}})
+    await db.notifications.delete_many({"user_id": uid})
+    await db.password_resets.delete_many({"user_id": uid})
+    await db.users.delete_one({"id": uid})
+    return {"ok": True}
+
+
+@api.post("/auth/forgot-password")
+@limiter.limit("5/minute")
+async def forgot_password(request: Request, body: ForgotPasswordIn):
+    user = await db.users.find_one({"email": body.email.lower()}, {"_id": 0, "id": 1})
+    if not user:
+        # Don't reveal whether the email exists
+        return {"token": None, "message": "If that email is registered, a reset token has been generated."}
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    await db.password_resets.delete_many({"user_id": user["id"]})
+    await db.password_resets.insert_one({
+        "id": new_id(),
+        "user_id": user["id"],
+        "token_hash": token_hash,
+        "expires_at": (now_utc() + timedelta(hours=1)).isoformat(),
+        "created_at": now_utc().isoformat(),
+    })
+    return {"token": raw_token, "message": "Save this token — you'll need it to reset your password. It expires in 1 hour."}
+
+
+@api.post("/auth/reset-password")
+@limiter.limit("10/minute")
+async def reset_password(request: Request, body: ResetPasswordIn):
+    token_hash = hashlib.sha256(body.token.encode()).hexdigest()
+    record = await db.password_resets.find_one({"token_hash": token_hash})
+    if not record:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset token")
+    if now_utc().isoformat() > record["expires_at"]:
+        await db.password_resets.delete_one({"token_hash": token_hash})
+        raise HTTPException(status_code=400, detail="Reset token has expired")
+    await db.users.update_one(
+        {"id": record["user_id"]},
+        {"$set": {"password_hash": hash_password(body.new_password)}}
+    )
+    await db.password_resets.delete_one({"token_hash": token_hash})
+    return {"ok": True}
 
 
 def _avatar_color(seed: str) -> str:
@@ -334,6 +425,18 @@ async def _claim_pending_invites(user_id: str, email: str) -> None:
                 {"group_id": inv["group_id"]})
     if invites:
         await db.pending_invites.delete_many({"email": email.lower()})
+
+
+@api.delete("/groups/{group_id}/members/me")
+async def leave_group(group_id: str, user=Depends(get_current_user)):
+    g = await db.groups.find_one({"id": group_id, "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if g.get("created_by") == user["id"]:
+        raise HTTPException(status_code=400, detail="Owner cannot leave — delete the group instead")
+    await db.groups.update_one({"id": group_id}, {"$pull": {"members": user["id"]}})
+    await _log_activity(group_id, user["id"], "member_left", {"member_id": user["id"], "member_name": user["name"]})
+    return {"ok": True}
 
 
 @api.delete("/groups/{group_id}")
@@ -481,6 +584,45 @@ async def get_expense(expense_id: str, user=Depends(get_current_user)):
     return e
 
 
+@api.patch("/expenses/{expense_id}")
+async def update_expense(expense_id: str, body: ExpenseUpdate, user=Depends(get_current_user)):
+    e = await db.expenses.find_one({"id": expense_id}, {"_id": 0})
+    if not e:
+        raise HTTPException(status_code=404, detail="Not found")
+    g = await db.groups.find_one({"id": e["group_id"], "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    update: dict[str, Any] = {}
+    if body.description is not None:
+        update["description"] = body.description.strip()
+    if body.category is not None:
+        update["category"] = body.category
+    if body.notes is not None:
+        update["notes"] = body.notes
+    # If amount or split fields changed, recompute splits
+    needs_split_recalc = body.amount is not None or body.split_method is not None or body.shares is not None or body.participants is not None
+    if needs_split_recalc:
+        new_amount = body.amount if body.amount is not None else e["amount"]
+        new_method = body.split_method if body.split_method is not None else e["split_method"]
+        tmp = ExpenseIn(
+            group_id=e["group_id"],
+            description=update.get("description", e["description"]),
+            amount=new_amount,
+            currency=e["currency"],
+            paid_by=e["paid_by"],
+            split_method=new_method,
+            participants=body.participants,
+            shares=body.shares,
+        )
+        update["amount"] = round(new_amount, 2)
+        update["split_method"] = new_method
+        update["splits"] = _build_splits(tmp, g["members"])
+    if update:
+        await db.expenses.update_one({"id": expense_id}, {"$set": update})
+        await _log_activity(e["group_id"], user["id"], "expense_updated", {"expense_id": expense_id, "description": e["description"]})
+    return await db.expenses.find_one({"id": expense_id}, {"_id": 0})
+
+
 @api.delete("/expenses/{expense_id}")
 async def delete_expense(expense_id: str, user=Depends(get_current_user)):
     e = await db.expenses.find_one({"id": expense_id})
@@ -597,34 +739,59 @@ async def group_balances(group_id: str, user=Depends(get_current_user)):
 # ---------- routes: dashboard / activity ----------
 @api.get("/dashboard")
 async def dashboard(user=Depends(get_current_user)):
-    groups = await db.groups.find({"members": user["id"]}, {"_id": 0}).to_list(500)
+    uid = user["id"]
+    groups = await db.groups.find({"members": uid}, {"_id": 0}).to_list(500)
+    gids = [g["id"] for g in groups]
+    gmap = {g["id"]: g for g in groups}
+
+    if not gids:
+        return {
+            "you_owe": 0.0, "you_are_owed": 0.0, "net": 0.0,
+            "monthly_spend": 0.0, "currency": user.get("default_currency", "USD"),
+            "groups": [], "activity": [],
+        }
+
+    # Aggregate all expenses and settlements in a single pass per collection
+    all_expenses = await db.expenses.find({"group_id": {"$in": gids}}, {"_id": 0}).to_list(5000)
+    all_settlements = await db.settlements.find({"group_id": {"$in": gids}}, {"_id": 0}).to_list(5000)
+
+    # Build per-group balances from pre-fetched documents
+    group_balances: dict[str, dict[str, float]] = {gid: {} for gid in gids}
+    month_start = now_utc().replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+    monthly_spend = 0.0
+
+    for e in all_expenses:
+        gid = e["group_id"]
+        b = group_balances[gid]
+        payer = e["paid_by"]
+        b[payer] = b.get(payer, 0.0) + float(e["amount"])
+        for sp in e["splits"]:
+            su = sp["user_id"]
+            b[su] = b.get(su, 0.0) - float(sp["amount"])
+            if su == uid and e.get("date", "") >= month_start:
+                monthly_spend += float(sp["amount"])
+
+    for s in all_settlements:
+        gid = s["group_id"]
+        b = group_balances[gid]
+        b[s["from_user"]] = b.get(s["from_user"], 0.0) + float(s["amount"])
+        b[s["to_user"]] = b.get(s["to_user"], 0.0) - float(s["amount"])
+
     you_owe = 0.0
     you_are_owed = 0.0
     per_group: list[dict] = []
-    for g in groups:
-        b = await _compute_group_balances(g["id"])
-        net = b.get(user["id"], 0.0)
+    for gid in gids:
+        b = group_balances[gid]
+        net = round(b.get(uid, 0.0), 2)
         if net > 0:
             you_are_owed += net
         else:
             you_owe += -net
-        per_group.append({"group_id": g["id"], "name": g["name"], "type": g["type"], "currency": g["currency"], "net": round(net, 2)})
-
-    # Monthly spend = sum of YOUR shares this month across groups
-    month_start = now_utc().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    monthly_spend = 0.0
-    cursor = db.expenses.find(
-        {"group_id": {"$in": [g["id"] for g in groups]}, "date": {"$gte": month_start.isoformat()}},
-        {"_id": 0},
-    )
-    async for e in cursor:
-        for sp in e["splits"]:
-            if sp["user_id"] == user["id"]:
-                monthly_spend += float(sp["amount"])
-                break
+        g = gmap[gid]
+        per_group.append({"group_id": gid, "name": g["name"], "type": g["type"], "currency": g["currency"], "net": net})
 
     activity = await db.activity.find(
-        {"group_id": {"$in": [g["id"] for g in groups]}}, {"_id": 0}
+        {"group_id": {"$in": gids}}, {"_id": 0}
     ).sort("created_at", -1).limit(20).to_list(20)
 
     return {
@@ -925,7 +1092,7 @@ async def mark_all_read(user=Depends(get_current_user)):
 
 
 # ---------- FX (open.er-api.com) ----------
-_fx_cache: dict[str, Any] = {"rates": None, "fetched_at": None}
+_fx_cache: dict[str, Any] = {}
 
 
 async def _get_rates(base: str = "USD") -> dict[str, float]:
@@ -1047,7 +1214,9 @@ ADMIN_HTML_PATH = ROOT_DIR / "admin.html"
 
 
 @api.get("/admin", response_class=HTMLResponse)
-async def admin_panel():
+async def admin_panel(user=Depends(get_current_user)):
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin only")
     try:
         return HTMLResponse(ADMIN_HTML_PATH.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -1055,10 +1224,10 @@ async def admin_panel():
 
 
 @app.get("/admin", response_class=HTMLResponse)
-async def admin_panel_alias():
-    # Local-only convenience: hitting /admin directly on the backend host.
-    # In production behind K8s ingress, /admin is not routed → use /api/admin instead.
-    return await admin_panel()
+async def admin_panel_alias(user=Depends(get_current_user)):
+    if not _is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin only")
+    return await admin_panel(user=user)
 
 
 # ---------- app wiring ----------
@@ -1067,7 +1236,7 @@ app.include_router(api)
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1079,11 +1248,14 @@ async def on_startup():
     await db.groups.create_index("members")
     await db.expenses.create_index("group_id")
     await db.expenses.create_index("date")
+    await db.expenses.create_index([("group_id", 1), ("date", -1)])
     await db.settlements.create_index("group_id")
     await db.activity.create_index("group_id")
     await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
     await db.pending_invites.create_index("email")
     await db.pending_invites.create_index("group_id")
+    await db.password_resets.create_index("token_hash", unique=True)
+    await db.password_resets.create_index("user_id")
     # Seed admin if not present
     if not await db.users.find_one({"email": "admin@expenseloop.app"}):
         await db.users.insert_one({

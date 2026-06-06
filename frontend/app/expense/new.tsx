@@ -18,16 +18,18 @@ import { api } from '@/src/api';
 import { useAuth } from '@/src/auth';
 
 const CATEGORIES = Object.keys(CATEGORY_META);
-const SPLIT_METHODS: { key: 'equal' | 'exact' | 'percentage'; label: string }[] = [
+const SPLIT_METHODS: { key: 'equal' | 'exact' | 'percentage' | 'shares'; label: string }[] = [
   { key: 'equal', label: 'Equal' },
   { key: 'exact', label: 'Exact' },
   { key: 'percentage', label: 'Percent' },
+  { key: 'shares', label: 'Shares' },
 ];
 
 export default function NewExpense() {
-  const params = useLocalSearchParams<{ group_id?: string }>();
+  const params = useLocalSearchParams<{ group_id?: string; expense_id?: string }>();
   const router = useRouter();
   const { user } = useAuth();
+  const isEditMode = !!params.expense_id;
   const [groups, setGroups] = useState<any[]>([]);
   const [groupId, setGroupId] = useState<string | null>(params.group_id || null);
   const [group, setGroup] = useState<any | null>(null);
@@ -37,10 +39,11 @@ export default function NewExpense() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [category, setCategory] = useState('general');
   const [paidBy, setPaidBy] = useState<string | null>(user?.id || null);
-  const [split, setSplit] = useState<'equal' | 'exact' | 'percentage'>('equal');
+  const [split, setSplit] = useState<'equal' | 'exact' | 'percentage' | 'shares'>('equal');
   const [participants, setParticipants] = useState<string[]>([]);
   const [exactShares, setExactShares] = useState<Record<string, string>>({});
   const [pctShares, setPctShares] = useState<Record<string, string>>({});
+  const [sharesInput, setSharesInput] = useState<Record<string, string>>({});
   const [aiBusy, setAiBusy] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -65,6 +68,37 @@ export default function NewExpense() {
       setPaidBy(user?.id || g.members[0]);
     });
   }, [groupId]);
+
+  // Pre-fill form in edit mode
+  useEffect(() => {
+    if (!params.expense_id) return;
+    api.expense(params.expense_id).then((e) => {
+      setGroupId(e.group_id);
+      setAmount(String(e.amount));
+      setDescription(e.description);
+      setCurrency(e.currency);
+      setCategory(e.category || 'general');
+      setPaidBy(e.paid_by);
+      setSplit(e.split_method || 'equal');
+      if (e.split_method === 'equal') {
+        setParticipants((e.splits || []).map((s: any) => s.user_id));
+      } else if (e.split_method === 'exact') {
+        const map: Record<string, string> = {};
+        (e.splits || []).forEach((s: any) => { map[s.user_id] = String(s.amount); });
+        setExactShares(map);
+      } else if (e.split_method === 'percentage') {
+        // Backend stored amounts; recalculate percentages
+        const total = (e.splits || []).reduce((acc: number, s: any) => acc + s.amount, 0);
+        const map: Record<string, string> = {};
+        (e.splits || []).forEach((s: any) => { map[s.user_id] = total > 0 ? String(Math.round(s.amount / total * 100)) : '0'; });
+        setPctShares(map);
+      } else if (e.split_method === 'shares') {
+        const map: Record<string, string> = {};
+        (e.splits || []).forEach((s: any) => { map[s.user_id] = String(s.amount); });
+        setSharesInput(map);
+      }
+    }).catch(() => {});
+  }, [params.expense_id]);
 
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
 
@@ -162,25 +196,35 @@ export default function NewExpense() {
       if (participants.length === 0) return Alert.alert('Pick participants');
       body.participants = participants;
     } else if (split === 'exact') {
-      const shares = Object.entries(exactShares)
+      const shares = (Object.entries(exactShares) as [string, string][])
         .filter(([_, v]) => parseFloat(v) > 0)
         .map(([uid, v]) => ({ user_id: uid, amount: parseFloat(v) }));
       if (shares.length === 0) return Alert.alert('Add exact amounts');
       body.shares = shares;
     } else if (split === 'percentage') {
-      const shares = Object.entries(pctShares)
+      const shares = (Object.entries(pctShares) as [string, string][])
         .filter(([_, v]) => parseFloat(v) > 0)
         .map(([uid, v]) => ({ user_id: uid, amount: parseFloat(v) }));
       if (shares.length === 0) return Alert.alert('Add percentages');
+      body.shares = shares;
+    } else if (split === 'shares') {
+      const shares = (Object.entries(sharesInput) as [string, string][])
+        .filter(([_, v]) => parseFloat(v) > 0)
+        .map(([uid, v]) => ({ user_id: uid, amount: parseFloat(v) }));
+      if (shares.length === 0) return Alert.alert('Add share counts');
       body.shares = shares;
     }
 
     setLoading(true);
     try {
-      await api.createExpense(body);
+      if (isEditMode && params.expense_id) {
+        await api.updateExpense(params.expense_id, body);
+      } else {
+        await api.createExpense(body);
+      }
       router.back();
     } catch (e: any) {
-      Alert.alert('Failed', e.message || 'Could not create expense');
+      Alert.alert('Failed', e.message || isEditMode ? 'Could not update expense' : 'Could not create expense');
     } finally {
       setLoading(false);
     }
@@ -195,13 +239,15 @@ export default function NewExpense() {
           <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="new-expense-back">
             <Feather name="x" size={22} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Txt variant="h4">Add expense</Txt>
+          <Txt variant="h4">{isEditMode ? 'Edit expense' : 'Add expense'}</Txt>
           {/* Receipt scan button */}
           <TouchableOpacity
             onPress={() => setScanMenuOpen(true)}
             style={styles.iconBtn}
             testID="new-expense-scan-receipt"
-            disabled={ocrBusy}
+            disabled={ocrBusy || isEditMode}
+            accessibilityLabel="Scan receipt"
+            accessibilityRole="button"
           >
             {ocrBusy
               ? <ActivityIndicator size="small" color={colors.aiAccent} />
@@ -398,23 +444,47 @@ export default function NewExpense() {
                       </View>
                     );
                   }
-                  // percentage
+                  if (split === 'percentage') {
+                    return (
+                      <View key={m.id} style={styles.splitRow}>
+                        <Avatar name={m.name} color={m.avatar_color} size={32} />
+                        <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.sm }}>
+                          {m.id === user?.id ? 'You' : m.name}
+                        </Txt>
+                        <TextInput
+                          value={pctShares[m.id] || ''}
+                          onChangeText={(v) => setPctShares((p) => ({ ...p, [m.id]: v }))}
+                          keyboardType="decimal-pad"
+                          placeholder="0"
+                          placeholderTextColor={colors.textTertiary}
+                          style={styles.splitInput}
+                          testID={`new-expense-pct-${m.id}`}
+                        />
+                        <Txt variant="bodyLg" color={colors.textSecondary} style={{ marginLeft: 4 }}>%</Txt>
+                      </View>
+                    );
+                  }
+                  // shares
+                  const totalShares = Object.values(sharesInput).reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
+                  const myShares = parseFloat(sharesInput[m.id] || '0') || 0;
+                  const myAmt = totalShares > 0 ? (myShares / totalShares * amountNum).toFixed(2) : '0.00';
                   return (
                     <View key={m.id} style={styles.splitRow}>
                       <Avatar name={m.name} color={m.avatar_color} size={32} />
-                      <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.sm }}>
-                        {m.id === user?.id ? 'You' : m.name}
-                      </Txt>
+                      <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                        <Txt variant="bodyLg">{m.id === user?.id ? 'You' : m.name}</Txt>
+                        {myShares > 0 && <Txt variant="bodySm" color={colors.textSecondary}>{symbolOf(currency)}{myAmt}</Txt>}
+                      </View>
                       <TextInput
-                        value={pctShares[m.id] || ''}
-                        onChangeText={(v) => setPctShares((p) => ({ ...p, [m.id]: v }))}
+                        value={sharesInput[m.id] || ''}
+                        onChangeText={(v) => setSharesInput((p) => ({ ...p, [m.id]: v }))}
                         keyboardType="decimal-pad"
-                        placeholder="0"
+                        placeholder="1"
                         placeholderTextColor={colors.textTertiary}
                         style={styles.splitInput}
-                        testID={`new-expense-pct-${m.id}`}
+                        testID={`new-expense-shares-${m.id}`}
                       />
-                      <Txt variant="bodyLg" color={colors.textSecondary} style={{ marginLeft: 4 }}>%</Txt>
+                      <Txt variant="bodySm" color={colors.textSecondary} style={{ marginLeft: 4 }}>shares</Txt>
                     </View>
                   );
                 })}
@@ -424,7 +494,7 @@ export default function NewExpense() {
         </ScrollView>
 
         <View style={styles.footer}>
-          <Button title="Save expense" onPress={submit} loading={loading} fullWidth testID="new-expense-submit" />
+          <Button title={isEditMode ? 'Save changes' : 'Save expense'} onPress={submit} loading={loading} fullWidth testID="new-expense-submit" />
         </View>
       </KeyboardAvoidingView>
 

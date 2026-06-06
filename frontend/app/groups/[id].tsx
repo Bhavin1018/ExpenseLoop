@@ -114,17 +114,75 @@ export default function GroupDetail() {
   }
 
   const cur = group.currency;
+  const isOwner = group.created_by === user?.id;
+
+  const handleGroupMenu = () => {
+    if (isOwner) {
+      Alert.alert(group.name, 'Group options', [
+        {
+          text: 'Delete Group',
+          style: 'destructive',
+          onPress: () =>
+            Alert.alert('Delete Group?', 'This will delete all expenses and settlements. This cannot be undone.', [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Delete',
+                style: 'destructive',
+                onPress: async () => {
+                  try {
+                    await api.deleteGroup(id!);
+                    router.back();
+                  } catch (e: any) {
+                    Alert.alert('Failed', e.message || '');
+                  }
+                },
+              },
+            ]),
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    } else {
+      Alert.alert(group.name, 'Group options', [
+        {
+          text: 'Leave Group',
+          style: 'destructive',
+          onPress: () =>
+            Alert.alert('Leave Group?', `You will be removed from "${group.name}" and lose access to its expenses.`, [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Leave',
+                style: 'destructive',
+                onPress: async () => {
+                  try {
+                    await api.leaveGroup(id!);
+                    router.back();
+                  } catch (e: any) {
+                    Alert.alert('Failed', e.message || '');
+                  }
+                },
+              },
+            ]),
+        },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="group-back">
+        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} testID="group-back" accessibilityLabel="Go back" accessibilityRole="button">
           <Feather name="arrow-left" size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <Txt variant="h4" numberOfLines={1} style={{ flex: 1, textAlign: 'center' }}>{group.name}</Txt>
-        <TouchableOpacity onPress={() => setAddOpen(true)} style={styles.iconBtn} testID="group-add-member">
-          <Feather name="user-plus" size={20} color={colors.textPrimary} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row' }}>
+          <TouchableOpacity onPress={() => setAddOpen(true)} style={styles.iconBtn} testID="group-add-member" accessibilityLabel="Invite member" accessibilityRole="button">
+            <Feather name="user-plus" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleGroupMenu} style={styles.iconBtn} testID="group-overflow-menu" accessibilityLabel="Group options" accessibilityRole="button">
+            <Feather name="more-vertical" size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -249,6 +307,7 @@ export default function GroupDetail() {
               return (
                 <TouchableOpacity
                   key={e.id}
+                  onPress={() => router.push({ pathname: '/expense/new', params: { group_id: id, expense_id: e.id } })}
                   onLongPress={() => deleteExpense(e.id)}
                   activeOpacity={0.85}
                   style={styles.expenseRow}
@@ -318,6 +377,8 @@ export default function GroupDetail() {
         onPress={() => router.push({ pathname: '/expense/new', params: { group_id: id } })}
         style={styles.fab}
         testID="group-add-expense-fab"
+        accessibilityLabel="Add expense"
+        accessibilityRole="button"
       >
         <Feather name="plus" size={20} color={colors.textInverse} />
         <Txt color={colors.textInverse} style={{ fontWeight: '700', marginLeft: 6 }}>Add expense</Txt>

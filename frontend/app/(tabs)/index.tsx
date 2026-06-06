@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -29,10 +29,6 @@ export default function Home() {
       setLoading(false);
     }
   }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -69,6 +65,7 @@ export default function Home() {
   const youOwed = dash?.you_are_owed ?? 0;
   const monthSpend = dash?.monthly_spend ?? 0;
   const activity = (dash?.activity ?? []) as any[];
+  const hasGroups = (dash?.groups ?? []).length > 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -84,7 +81,7 @@ export default function Home() {
               {greeting()}
             </Txt>
           </View>
-          <TouchableOpacity onPress={() => router.push('/inbox')} style={styles.bellBtn} testID="home-inbox-btn">
+          <TouchableOpacity onPress={() => router.push('/inbox')} style={styles.bellBtn} testID="home-inbox-btn" accessibilityLabel="Open notifications" accessibilityRole="button">
             <Feather name="bell" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
@@ -147,6 +144,26 @@ export default function Home() {
             </ScrollView>
           </View>
         ) : null}
+
+        {/* Empty state CTA */}
+        {!hasGroups && (
+          <Card variant="elevated" style={{ marginTop: spacing.lg, alignItems: 'center', padding: spacing.xl }}>
+            <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft, width: 56, height: 56, borderRadius: 28 }]}>
+              <Feather name="users" size={28} color={colors.primary} />
+            </View>
+            <Txt variant="h4" style={{ marginTop: spacing.md, textAlign: 'center' }}>Create your first group</Txt>
+            <Txt variant="bodyMd" color={colors.textSecondary} style={{ textAlign: 'center', marginTop: 4 }}>
+              Invite friends, split expenses, and track who owes what.
+            </Txt>
+            <TouchableOpacity
+              onPress={() => router.push('/groups/new')}
+              style={[styles.qa, { marginTop: spacing.md, paddingHorizontal: spacing.xl }]}
+              testID="home-empty-new-group"
+            >
+              <Txt variant="bodyMd" color={colors.primary}>New Group</Txt>
+            </TouchableOpacity>
+          </Card>
+        )}
 
         {/* Activity */}
         <View style={{ marginTop: spacing.lg }}>

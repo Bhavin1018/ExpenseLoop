@@ -30,8 +30,8 @@ export default function Signup() {
   const [error, setError] = useState('');
 
   const onSubmit = async () => {
-    if (!name.trim() || !email.trim() || password.length < 6) {
-      setError('Enter a name, email, and password (6+ characters).');
+    if (!name.trim() || !email.trim() || password.length < 8) {
+      setError('Enter a name, email, and password (8+ characters).');
       return;
     }
     setError('');
@@ -72,7 +72,7 @@ export default function Signup() {
             />
             <Input
               label="Password"
-              placeholder="At least 6 characters"
+              placeholder="At least 8 characters"
               secureTextEntry
               value={password}
               onChangeText={setPassword}
@@ -99,6 +99,18 @@ export default function Signup() {
             ) : null}
 
             <Button title="Create account" onPress={onSubmit} loading={loading} fullWidth testID="signup-submit-button" />
+
+            <View style={{ marginTop: spacing.md, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 4 }}>
+              <Txt variant="bodySm" color={colors.textSecondary}>By signing up you agree to our</Txt>
+              <TouchableOpacity onPress={() => router.push('/legal/terms')}>
+                <Txt variant="bodySm" color={colors.primary}>Terms</Txt>
+              </TouchableOpacity>
+              <Txt variant="bodySm" color={colors.textSecondary}>and</Txt>
+              <TouchableOpacity onPress={() => router.push('/legal/privacy')}>
+                <Txt variant="bodySm" color={colors.primary}>Privacy Policy</Txt>
+              </TouchableOpacity>
+            </View>
+
             <TouchableOpacity
               onPress={() => router.replace('/(auth)/login')}
               style={{ marginTop: spacing.lg, alignItems: 'center' }}

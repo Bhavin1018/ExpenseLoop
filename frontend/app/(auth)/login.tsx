@@ -85,6 +85,13 @@ export default function Login() {
             ) : null}
             <Button title="Continue" onPress={onSubmit} loading={loading} fullWidth testID="login-submit-button" />
             <TouchableOpacity
+              onPress={() => router.push('/(auth)/forgot-password')}
+              style={{ marginTop: spacing.md, alignItems: 'center' }}
+              testID="login-forgot-password"
+            >
+              <Txt variant="bodySm" color={colors.primary}>Forgot password?</Txt>
+            </TouchableOpacity>
+            <TouchableOpacity
               onPress={() => router.push('/(auth)/signup')}
               style={{ marginTop: spacing.lg, alignItems: 'center' }}
               testID="login-go-signup"

@@ -16,6 +16,7 @@ export default function ProfileScreen() {
   const { user, logout, setUser } = useAuth();
   const router = useRouter();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const changeCurrency = async (code: string) => {
     try {
@@ -24,6 +25,32 @@ export default function ProfileScreen() {
     } catch (e: any) {
       Alert.alert('Could not update', e.message || 'Unknown error');
     }
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete Account',
+      'This will permanently delete your account and remove you from all groups. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setDeletingAccount(true);
+            try {
+              await api.deleteAccount();
+              await logout();
+              router.replace('/(auth)/login');
+            } catch (e: any) {
+              Alert.alert('Error', e.message || 'Could not delete account. Please try again.');
+            } finally {
+              setDeletingAccount(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   return (
@@ -62,6 +89,35 @@ export default function ProfileScreen() {
         </View>
 
         <View style={styles.section}>
+          <Txt variant="overline" color={colors.textSecondary} style={{ marginBottom: spacing.xs }}>Legal</Txt>
+          <Card>
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => router.push('/legal/terms')}
+              testID="profile-terms-row"
+            >
+              <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft }]}>
+                <Feather name="file-text" size={18} color={colors.primary} />
+              </View>
+              <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.md }}>Terms of Service</Txt>
+              <Feather name="chevron-right" size={20} color={colors.textTertiary} />
+            </TouchableOpacity>
+            <View style={styles.divider} />
+            <TouchableOpacity
+              style={styles.row}
+              onPress={() => router.push('/legal/privacy')}
+              testID="profile-privacy-row"
+            >
+              <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft }]}>
+                <Feather name="shield" size={18} color={colors.primary} />
+              </View>
+              <Txt variant="bodyLg" style={{ flex: 1, marginLeft: spacing.md }}>Privacy Policy</Txt>
+              <Feather name="chevron-right" size={20} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </Card>
+        </View>
+
+        <View style={styles.section}>
           <Button
             title="Log out"
             variant="secondary"
@@ -71,6 +127,17 @@ export default function ProfileScreen() {
             }}
             fullWidth
             testID="profile-logout-btn"
+          />
+        </View>
+
+        <View style={[styles.section, { marginTop: spacing.sm }]}>
+          <Button
+            title="Delete Account"
+            variant="danger"
+            onPress={handleDeleteAccount}
+            loading={deletingAccount}
+            fullWidth
+            testID="profile-delete-account-btn"
           />
         </View>
 
@@ -94,4 +161,5 @@ const styles = StyleSheet.create({
   section: { marginTop: spacing.lg },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.xs },
   iconBubble: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.xs },
 });

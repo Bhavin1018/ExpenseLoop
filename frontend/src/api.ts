@@ -109,4 +109,20 @@ export const api = {
   insights: () => request<{ insights: { title: string; body: string }[]; summary?: any }>(`/ai/insights`),
   ocrReceipt: (image_base64: string, mime_type = 'image/jpeg') =>
     request<OcrReceiptResult>(`/ai/ocr-receipt`, { method: 'POST', body: JSON.stringify({ image_base64, mime_type }) }),
+
+  // password reset
+  forgotPassword: (email: string) =>
+    request<{ token: string | null; message: string }>(`/auth/forgot-password`, { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, new_password: string) =>
+    request<{ ok: boolean }>(`/auth/reset-password`, { method: 'POST', body: JSON.stringify({ token, new_password }) }),
+
+  // account deletion
+  deleteAccount: () => request<{ ok: boolean }>(`/auth/me`, { method: 'DELETE' }),
+
+  // leave group
+  leaveGroup: (id: string) => request<{ ok: boolean }>(`/groups/${id}/members/me`, { method: 'DELETE' }),
+
+  // edit expense
+  updateExpense: (id: string, body: any) =>
+    request<any>(`/expenses/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
 };

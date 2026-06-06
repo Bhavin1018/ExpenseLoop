@@ -10,6 +10,8 @@
     "newArchEnabled": true,
     "primaryColor": "#1E3A2B",
     "description": "Split smarter, settle calmer — an AI-native expense-splitting app for trips, roommates, couples and teams.",
+    "privacyPolicyUrl": "https://expenseloop.app/privacy",
+    "supportUrl": "https://expenseloop.app/support",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.expenseloop.mobile",
