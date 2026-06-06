@@ -88,3 +88,4 @@ credentials.json
 .env
 .env.*
 *.env
+frontend/secrets/
