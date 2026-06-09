@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { Txt } from '@/src/components/Txt';
 import { Card } from '@/src/components/Card';
 import { Avatar } from '@/src/components/Avatar';
+import { SkeletonCard, SkeletonList } from '@/src/components/Skeleton';
+import { ErrorState } from '@/src/components/ErrorState';
 import { colors, spacing, radii, fmtMoney, CATEGORY_META, symbolOf } from '@/src/theme';
 import { api } from '@/src/api';
 import { useAuth } from '@/src/auth';
@@ -16,6 +18,7 @@ export default function Home() {
   const [dash, setDash] = useState<any | null>(null);
   const [insights, setInsights] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
@@ -23,12 +26,13 @@ export default function Home() {
       const [d, ins] = await Promise.all([api.dashboard(), api.insights().catch(() => ({ insights: [] }))]);
       setDash(d);
       setInsights(ins.insights || []);
+      setError(false);
     } catch (e) {
-      // ignore for empty state
+      if (!dash) setError(true);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [dash]);
 
   useFocusEffect(
     useCallback(() => {
@@ -45,8 +49,19 @@ export default function Home() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={{ padding: spacing.lg, gap: spacing.lg }}>
+          <SkeletonCard lines={2} />
+          <SkeletonList count={4} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.centered}>
-          <ActivityIndicator color={colors.primary} />
+          <ErrorState onRetry={() => { setLoading(true); load(); }} testID="home-error" />
         </View>
       </SafeAreaView>
     );

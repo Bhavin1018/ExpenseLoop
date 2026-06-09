@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
-import { View, StyleSheet, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { Txt } from '@/src/components/Txt';
 import { Card } from '@/src/components/Card';
+import { Button } from '@/src/components/Button';
 import { colors, spacing, radii } from '@/src/theme';
 import { api } from '@/src/api';
 
@@ -13,6 +14,7 @@ const TYPE_META: Record<string, { icon: string; color: string }> = {
   group_joined: { icon: 'check-circle', color: '#287554' },
   expense_added: { icon: 'plus-circle', color: '#1E3A2B' },
   settled_up: { icon: 'check-square', color: '#287554' },
+  settle_reminder: { icon: 'clock', color: '#C84C31' },
 };
 
 function timeAgo(iso: string): string {
@@ -31,19 +33,40 @@ export default function Inbox() {
   const router = useRouter();
   const [items, setItems] = useState<any[]>([]);
   const [unread, setUnread] = useState(0);
+  const [pending, setPending] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const d = await api.notifications();
+      const [d, inv] = await Promise.all([
+        api.notifications(),
+        api.myPendingInvites().catch(() => []),
+      ]);
       setItems(d.items || []);
       setUnread(d.unread || 0);
+      setPending(inv || []);
     } catch {
       setItems([]);
     }
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const accept = async (inv: any) => {
+    try {
+      const r = await api.acceptInvite(inv.id);
+      setPending((p) => p.filter((x) => x.id !== inv.id));
+      await load();
+      if (r.group_id) router.push({ pathname: '/groups/[id]', params: { id: r.group_id } });
+    } catch (e: any) {
+      Alert.alert('Could not accept', e.message || 'Try again.');
+    }
+  };
+
+  const decline = async (inv: any) => {
+    setPending((p) => p.filter((x) => x.id !== inv.id));
+    try { await api.declineInvite(inv.id); } catch {}
+  };
 
   const onTap = async (n: any) => {
     try { await api.markRead(n.id); } catch {}
@@ -78,6 +101,34 @@ export default function Inbox() {
             onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }}
             tintColor={colors.primary}
           />
+        }
+        ListHeaderComponent={
+          pending.length > 0 ? (
+            <View style={{ marginBottom: spacing.md }}>
+              <Txt variant="overline" color={colors.textSecondary} style={{ marginBottom: spacing.xs }}>
+                Group invites
+              </Txt>
+              {pending.map((inv) => (
+                <Card key={inv.id} style={{ marginBottom: spacing.sm }} testID={`inbox-invite-${inv.id}`}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={[styles.iconBubble, { backgroundColor: '#457B9D22' }]}>
+                      <Feather name="user-plus" size={18} color="#457B9D" />
+                    </View>
+                    <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                      <Txt variant="bodyLg" style={{ fontWeight: '700' }}>{inv.group_name}</Txt>
+                      <Txt variant="bodySm" color={colors.textSecondary}>
+                        Invited by {inv.invited_by_name}
+                      </Txt>
+                    </View>
+                  </View>
+                  <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm }}>
+                    <Button title="Accept" onPress={() => accept(inv)} style={{ flex: 1 }} testID={`inbox-invite-accept-${inv.id}`} />
+                    <Button title="Decline" variant="ghost" onPress={() => decline(inv)} style={{ flex: 1 }} testID={`inbox-invite-decline-${inv.id}`} />
+                  </View>
+                </Card>
+              ))}
+            </View>
+          ) : null
         }
         ListEmptyComponent={
           <Card testID="inbox-empty">

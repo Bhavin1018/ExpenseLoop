@@ -199,6 +199,27 @@ class ExpenseUpdate(BaseModel):
     shares: list[SplitShare] | None = None
 
 
+class JoinGroupIn(BaseModel):
+    code: str = Field(min_length=4, max_length=64)
+
+
+class CommentIn(BaseModel):
+    body: str = Field(min_length=1, max_length=500)
+
+
+class RecurringIn(BaseModel):
+    group_id: str
+    description: str = Field(min_length=1, max_length=140)
+    amount: float = Field(gt=0)
+    currency: str = "USD"
+    category: str | None = None
+    paid_by: str
+    split_method: Literal["equal", "exact", "percentage", "shares"] = "equal"
+    participants: list[str] | None = None
+    shares: list[SplitShare] | None = None
+    cadence: Literal["weekly", "monthly"] = "monthly"
+
+
 # ---------- routes: health ----------
 @api.get("/")
 async def root():
@@ -334,6 +355,7 @@ async def create_group(body: GroupIn, user=Depends(get_current_user)):
         "created_by": user["id"],
         "created_at": now_utc().isoformat(),
         "members": [user["id"]],
+        "invite_code": secrets.token_urlsafe(8),
     }
     await db.groups.insert_one(doc)
     await _log_activity(gid, user["id"], "group_created", {"name": body.name})
@@ -350,6 +372,7 @@ async def list_groups(user=Depends(get_current_user)):
 
 @api.get("/groups/{group_id}")
 async def get_group(group_id: str, user=Depends(get_current_user)):
+    await _materialize_due_recurring(user["id"])
     g = await db.groups.find_one({"id": group_id, "members": user["id"]}, {"_id": 0})
     if not g:
         raise HTTPException(status_code=404, detail="Group not found")
@@ -411,20 +434,84 @@ async def cancel_pending_invite(group_id: str, invite_id: str, user=Depends(get_
     return {"ok": True}
 
 
+async def _accept_invite(user_id: str, invite: dict, via: str = "pending_invite") -> None:
+    """Add a user to the invited group and notify them. Safe if already a member."""
+    g = await db.groups.find_one({"id": invite["group_id"]})
+    if g and user_id not in g.get("members", []):
+        await db.groups.update_one({"id": invite["group_id"]}, {"$addToSet": {"members": user_id}})
+        await _log_activity(invite["group_id"], user_id, "member_joined", {"member_id": user_id, "via": via})
+        await _notify_user(user_id, "group_joined",
+            f"You joined {invite['group_name']}",
+            f"You were invited by {invite['invited_by_name']}.",
+            {"group_id": invite["group_id"]})
+
+
 async def _claim_pending_invites(user_id: str, email: str) -> None:
     """When a user registers/logs in, auto-add them to any groups they were invited to."""
     invites = await db.pending_invites.find({"email": email.lower()}, {"_id": 0}).to_list(100)
     for inv in invites:
-        g = await db.groups.find_one({"id": inv["group_id"]})
-        if g and user_id not in g.get("members", []):
-            await db.groups.update_one({"id": inv["group_id"]}, {"$addToSet": {"members": user_id}})
-            await _log_activity(inv["group_id"], user_id, "member_joined", {"member_id": user_id, "via": "pending_invite"})
-            await _notify_user(user_id, "group_joined",
-                f"You joined {inv['group_name']}",
-                f"You were invited by {inv['invited_by_name']}.",
-                {"group_id": inv["group_id"]})
+        await _accept_invite(user_id, inv, via="pending_invite")
     if invites:
         await db.pending_invites.delete_many({"email": email.lower()})
+
+
+# ---------- routes: invite links & join ----------
+async def _ensure_invite_code(group: dict) -> str:
+    code = group.get("invite_code")
+    if not code:
+        code = secrets.token_urlsafe(8)
+        await db.groups.update_one({"id": group["id"]}, {"$set": {"invite_code": code}})
+    return code
+
+
+@api.post("/groups/{group_id}/invite-link")
+async def get_invite_link(group_id: str, user=Depends(get_current_user)):
+    g = await db.groups.find_one({"id": group_id, "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=404, detail="Group not found")
+    code = await _ensure_invite_code(g)
+    return {"code": code, "deep_link": f"expenseloop://join?code={code}"}
+
+
+@api.post("/groups/join")
+async def join_group(body: JoinGroupIn, user=Depends(get_current_user)):
+    g = await db.groups.find_one({"invite_code": body.code.strip()})
+    if not g:
+        raise HTTPException(status_code=404, detail="Invalid invite code")
+    if user["id"] in g.get("members", []):
+        return await _hydrate_group(strip_mongo(g), user["id"])
+    await db.groups.update_one({"id": g["id"]}, {"$addToSet": {"members": user["id"]}})
+    await _log_activity(g["id"], user["id"], "member_joined", {"member_id": user["id"], "via": "invite_code"})
+    for mid in g.get("members", []):
+        await _notify_user(mid, "group_invite",
+            f"{user['name']} joined {g['name']}",
+            f"{user['name']} joined via an invite link.",
+            {"group_id": g["id"]})
+    g = await db.groups.find_one({"id": g["id"]}, {"_id": 0})
+    return await _hydrate_group(g, user["id"])
+
+
+@api.get("/invites/pending")
+async def my_pending_invites(user=Depends(get_current_user)):
+    return await db.pending_invites.find({"email": user["email"].lower()}, {"_id": 0}).to_list(100)
+
+
+@api.post("/invites/{invite_id}/accept")
+async def accept_invite(invite_id: str, user=Depends(get_current_user)):
+    inv = await db.pending_invites.find_one({"id": invite_id, "email": user["email"].lower()}, {"_id": 0})
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    await _accept_invite(user["id"], inv, via="accept")
+    await db.pending_invites.delete_one({"id": invite_id})
+    return {"ok": True, "group_id": inv["group_id"]}
+
+
+@api.post("/invites/{invite_id}/decline")
+async def decline_invite(invite_id: str, user=Depends(get_current_user)):
+    res = await db.pending_invites.delete_one({"id": invite_id, "email": user["email"].lower()})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    return {"ok": True}
 
 
 @api.delete("/groups/{group_id}/members/me")
@@ -516,17 +603,12 @@ def _build_splits(body: ExpenseIn, members: list[str]) -> list[dict]:
     raise HTTPException(status_code=400, detail="Invalid split_method")
 
 
-@api.post("/expenses")
-async def create_expense(body: ExpenseIn, user=Depends(get_current_user)):
-    group = await db.groups.find_one({"id": body.group_id, "members": user["id"]})
-    if not group:
-        raise HTTPException(status_code=404, detail="Group not found")
-    if body.paid_by not in group["members"]:
-        raise HTTPException(status_code=400, detail="paid_by must be a group member")
+def _build_expense_doc(body: ExpenseIn, group: dict, created_by: str, date: datetime | None = None) -> dict:
+    """Construct a stored expense document. Caller validates membership/payer."""
     splits = _build_splits(body, group["members"])
-    eid = new_id()
-    doc = {
-        "id": eid,
+    eff_date = date or body.date or now_utc()
+    return {
+        "id": new_id(),
         "group_id": body.group_id,
         "description": body.description.strip(),
         "amount": round(body.amount, 2),
@@ -536,12 +618,21 @@ async def create_expense(body: ExpenseIn, user=Depends(get_current_user)):
         "split_method": body.split_method,
         "splits": splits,
         "notes": body.notes,
-        "date": (body.date or now_utc()).isoformat() if isinstance(body.date or now_utc(), datetime) else str(body.date),
+        "date": eff_date.isoformat(),
         "created_at": now_utc().isoformat(),
-        "created_by": user["id"],
+        "created_by": created_by,
     }
-    # Ensure date stored as ISO string
-    doc["date"] = (body.date or now_utc()).isoformat()
+
+
+@api.post("/expenses")
+async def create_expense(body: ExpenseIn, user=Depends(get_current_user)):
+    group = await db.groups.find_one({"id": body.group_id, "members": user["id"]})
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if body.paid_by not in group["members"]:
+        raise HTTPException(status_code=400, detail="paid_by must be a group member")
+    doc = _build_expense_doc(body, group, user["id"])
+    eid = doc["id"]
     await db.expenses.insert_one(doc)
     await _log_activity(body.group_id, user["id"], "expense_created", {
         "expense_id": eid, "description": body.description, "amount": body.amount, "currency": body.currency,
@@ -632,7 +723,206 @@ async def delete_expense(expense_id: str, user=Depends(get_current_user)):
     if not g:
         raise HTTPException(status_code=403, detail="Forbidden")
     await db.expenses.delete_one({"id": expense_id})
+    await db.expense_comments.delete_many({"expense_id": expense_id})
     await _log_activity(e["group_id"], user["id"], "expense_deleted", {"description": e["description"]})
+    return {"ok": True}
+
+
+# ---------- routes: expense comments ----------
+@api.get("/expenses/{expense_id}/comments")
+async def list_comments(expense_id: str, user=Depends(get_current_user)):
+    e = await db.expenses.find_one({"id": expense_id}, {"_id": 0, "group_id": 1})
+    if not e:
+        raise HTTPException(status_code=404, detail="Not found")
+    g = await db.groups.find_one({"id": e["group_id"], "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    comments = await db.expense_comments.find({"expense_id": expense_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    return comments
+
+
+@api.post("/expenses/{expense_id}/comments")
+async def add_comment(expense_id: str, body: CommentIn, user=Depends(get_current_user)):
+    e = await db.expenses.find_one({"id": expense_id}, {"_id": 0})
+    if not e:
+        raise HTTPException(status_code=404, detail="Not found")
+    g = await db.groups.find_one({"id": e["group_id"], "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    doc = {
+        "id": new_id(),
+        "expense_id": expense_id,
+        "group_id": e["group_id"],
+        "user_id": user["id"],
+        "user_name": user["name"],
+        "avatar_color": user.get("avatar_color"),
+        "body": body.body.strip(),
+        "created_at": now_utc().isoformat(),
+    }
+    await db.expense_comments.insert_one(doc)
+    # Notify other members who participated in the expense
+    notified = {user["id"]}
+    for sp in e.get("splits", []):
+        mid = sp["user_id"]
+        if mid not in notified and mid in g["members"]:
+            notified.add(mid)
+            await _notify_user(mid, "expense_added",
+                f"Comment on {e['description']}",
+                f"{user['name']}: {body.body.strip()[:80]}",
+                {"group_id": e["group_id"], "expense_id": expense_id})
+    doc.pop("_id", None)
+    return doc
+
+
+# ---------- routes: settle-all ----------
+@api.post("/groups/{group_id}/settle-all")
+async def settle_all(group_id: str, user=Depends(get_current_user)):
+    g = await db.groups.find_one({"id": group_id, "members": user["id"]}, {"_id": 0})
+    if not g:
+        raise HTTPException(status_code=404, detail="Group not found")
+    balances = await _compute_group_balances(group_id)
+    simplified = _simplify_debts(balances)
+    created = []
+    for d in simplified:
+        if user["id"] not in (d["from_user"], d["to_user"]):
+            continue
+        sid = new_id()
+        doc = {
+            "id": sid,
+            "group_id": group_id,
+            "from_user": d["from_user"],
+            "to_user": d["to_user"],
+            "amount": round(d["amount"], 2),
+            "currency": g["currency"],
+            "notes": "Settled via Settle all",
+            "created_by": user["id"],
+            "created_at": now_utc().isoformat(),
+        }
+        await db.settlements.insert_one(doc)
+        doc.pop("_id", None)
+        created.append(doc)
+        await _log_activity(group_id, user["id"], "settlement", doc)
+        other = d["to_user"] if d["from_user"] == user["id"] else d["from_user"]
+        if other != user["id"]:
+            await _notify_user(other, "settled_up",
+                "Balance settled",
+                f"{user['name']} settled {g['currency']} {d['amount']:.2f} with you.",
+                {"group_id": group_id})
+    return {"ok": True, "settlements": created}
+
+
+# ---------- routes: recurring expenses ----------
+def _advance_date(dt: datetime, cadence: str) -> datetime:
+    if cadence == "weekly":
+        return dt + timedelta(days=7)
+    # monthly: add roughly one month, clamping the day
+    month = dt.month + 1
+    year = dt.year + (month - 1) // 12
+    month = (month - 1) % 12 + 1
+    day = min(dt.day, 28)
+    return dt.replace(year=year, month=month, day=day)
+
+
+async def _materialize_due_recurring(user_id: str) -> int:
+    """Lazily create expenses for any due recurring templates in the user's groups.
+
+    No cron is available, so this runs opportunistically when an active user loads
+    the dashboard or a group. Materialized expenses are dated at their computed due
+    date to keep history accurate.
+    """
+    groups = await db.groups.find({"members": user_id}, {"_id": 0, "id": 1, "members": 1}).to_list(500)
+    gmap = {g["id"]: g for g in groups}
+    if not gmap:
+        return 0
+    now_iso = now_utc().isoformat()
+    due = await db.recurring_expenses.find(
+        {"group_id": {"$in": list(gmap.keys())}, "next_run": {"$lte": now_iso}}, {"_id": 0}
+    ).to_list(500)
+    count = 0
+    for r in due:
+        group = gmap.get(r["group_id"])
+        if not group or r["paid_by"] not in group["members"]:
+            continue
+        next_run = datetime.fromisoformat(r["next_run"])
+        # Catch up on any missed cycles, capped to avoid runaway loops
+        guard = 0
+        while next_run <= now_utc() and guard < 24:
+            body = ExpenseIn(
+                group_id=r["group_id"],
+                description=r["description"],
+                amount=r["amount"],
+                currency=r["currency"],
+                category=r.get("category"),
+                paid_by=r["paid_by"],
+                split_method=r["split_method"],
+                participants=r.get("participants"),
+                shares=[SplitShare(**s) for s in r["shares"]] if r.get("shares") else None,
+            )
+            doc = _build_expense_doc(body, group, r["created_by"], date=next_run)
+            doc["recurring_id"] = r["id"]
+            await db.expenses.insert_one(doc)
+            await _log_activity(r["group_id"], r["created_by"], "expense_created", {
+                "expense_id": doc["id"], "description": r["description"], "amount": r["amount"],
+                "currency": r["currency"], "recurring": True,
+            })
+            count += 1
+            next_run = _advance_date(next_run, r["cadence"])
+            guard += 1
+        await db.recurring_expenses.update_one({"id": r["id"]}, {"$set": {"next_run": next_run.isoformat()}})
+    return count
+
+
+@api.post("/recurring")
+async def create_recurring(body: RecurringIn, user=Depends(get_current_user)):
+    group = await db.groups.find_one({"id": body.group_id, "members": user["id"]})
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    if body.paid_by not in group["members"]:
+        raise HTTPException(status_code=400, detail="paid_by must be a group member")
+    # Validate splits build cleanly now so we fail fast
+    _build_splits(ExpenseIn(**body.model_dump()), group["members"])
+    rid = new_id()
+    first_run = _advance_date(now_utc(), body.cadence)
+    doc = {
+        "id": rid,
+        "group_id": body.group_id,
+        "description": body.description.strip(),
+        "amount": round(body.amount, 2),
+        "currency": body.currency.upper(),
+        "category": body.category or "general",
+        "paid_by": body.paid_by,
+        "split_method": body.split_method,
+        "participants": body.participants,
+        "shares": [s.model_dump() for s in body.shares] if body.shares else None,
+        "cadence": body.cadence,
+        "next_run": first_run.isoformat(),
+        "created_by": user["id"],
+        "created_at": now_utc().isoformat(),
+    }
+    await db.recurring_expenses.insert_one(doc)
+    doc.pop("_id", None)
+    return doc
+
+
+@api.get("/recurring")
+async def list_recurring(group_id: str | None = None, user=Depends(get_current_user)):
+    groups = await db.groups.find({"members": user["id"]}, {"_id": 0, "id": 1}).to_list(500)
+    gids = [g["id"] for g in groups]
+    q: dict[str, Any] = {"group_id": {"$in": gids}}
+    if group_id:
+        q["group_id"] = group_id
+    return await db.recurring_expenses.find(q, {"_id": 0}).sort("created_at", -1).to_list(500)
+
+
+@api.delete("/recurring/{recurring_id}")
+async def delete_recurring(recurring_id: str, user=Depends(get_current_user)):
+    r = await db.recurring_expenses.find_one({"id": recurring_id}, {"_id": 0})
+    if not r:
+        raise HTTPException(status_code=404, detail="Not found")
+    g = await db.groups.find_one({"id": r["group_id"], "members": user["id"]})
+    if not g:
+        raise HTTPException(status_code=403, detail="Forbidden")
+    await db.recurring_expenses.delete_one({"id": recurring_id})
     return {"ok": True}
 
 
@@ -737,9 +1027,38 @@ async def group_balances(group_id: str, user=Depends(get_current_user)):
 
 
 # ---------- routes: dashboard / activity ----------
+async def _maybe_remind_settle(uid, gmap, group_balances, all_expenses) -> None:
+    oldest_by_group: dict[str, str] = {}
+    for e in all_expenses:
+        gid = e["group_id"]
+        d = e.get("date", "")
+        if d and (gid not in oldest_by_group or d < oldest_by_group[gid]):
+            oldest_by_group[gid] = d
+    cutoff = (now_utc() - timedelta(days=7)).isoformat()
+    dedup_since = (now_utc() - timedelta(days=7)).isoformat()
+    for gid, group in gmap.items():
+        net = round(group_balances.get(gid, {}).get(uid, 0.0), 2)
+        if net >= -0.01:
+            continue  # not in debt
+        oldest = oldest_by_group.get(gid)
+        if not oldest or oldest > cutoff:
+            continue  # no debt older than 7 days
+        recent = await db.notifications.find_one({
+            "user_id": uid, "type": "settle_reminder",
+            "data.group_id": gid, "created_at": {"$gte": dedup_since},
+        })
+        if recent:
+            continue
+        await _notify_user(uid, "settle_reminder",
+            f"Time to settle up in {group['name']}",
+            f"You owe {group['currency']} {abs(net):.2f}. Settle up to keep things tidy.",
+            {"group_id": gid})
+
+
 @api.get("/dashboard")
 async def dashboard(user=Depends(get_current_user)):
     uid = user["id"]
+    await _materialize_due_recurring(uid)
     groups = await db.groups.find({"members": uid}, {"_id": 0}).to_list(500)
     gids = [g["id"] for g in groups]
     gmap = {g["id"]: g for g in groups}
@@ -789,6 +1108,10 @@ async def dashboard(user=Depends(get_current_user)):
             you_owe += -net
         g = gmap[gid]
         per_group.append({"group_id": gid, "name": g["name"], "type": g["type"], "currency": g["currency"], "net": net})
+
+    # Lazy settle-up reminders: if the user owes in a group whose oldest expense is
+    # >7 days old, drop a single reminder notification (deduped to once per 7 days).
+    await _maybe_remind_settle(uid, gmap, group_balances, all_expenses)
 
     activity = await db.activity.find(
         {"group_id": {"$in": gids}}, {"_id": 0}
@@ -1018,6 +1341,122 @@ def _fallback_insights(summary: dict) -> list[dict]:
         {"title": "Stay on track", "body": "Settle balances weekly to keep groups stress-free."},
         {"title": "Budget tip", "body": "Tag recurring expenses for clearer monthly spend trends."},
     ]
+
+
+def _month_key(iso: str) -> str:
+    return (iso or "")[:7]  # YYYY-MM
+
+
+@api.get("/ai/insights/v2")
+async def ai_insights_v2(user=Depends(get_current_user)):
+    """Trend-aware insights: month-over-month deltas, 6-month trend, run-rate forecast."""
+    uid = user["id"]
+    cur = user.get("default_currency", "USD")
+    groups = await db.groups.find({"members": uid}, {"_id": 0, "id": 1}).to_list(500)
+    gids = [g["id"] for g in groups]
+    if not gids:
+        return {"currency": cur, "this_month": 0.0, "last_month": 0.0, "delta_pct": None,
+                "forecast": 0.0, "by_category": {}, "category_deltas": {}, "trend": [], "insights": []}
+
+    cutoff = (now_utc() - timedelta(days=200)).isoformat()
+    expenses = await db.expenses.find(
+        {"group_id": {"$in": gids}, "date": {"$gte": cutoff}}, {"_id": 0}
+    ).to_list(5000)
+
+    now = now_utc()
+    this_key = now.strftime("%Y-%m")
+    last_month_dt = (now.replace(day=1) - timedelta(days=1))
+    last_key = last_month_dt.strftime("%Y-%m")
+
+    # Build 6-month trend buckets (oldest → newest)
+    trend_keys: list[str] = []
+    cursor_dt = now.replace(day=1)
+    for _ in range(6):
+        trend_keys.append(cursor_dt.strftime("%Y-%m"))
+        cursor_dt = (cursor_dt - timedelta(days=1)).replace(day=1)
+    trend_keys.reverse()
+    trend_totals = {k: 0.0 for k in trend_keys}
+
+    this_total = 0.0
+    last_total = 0.0
+    by_cat_this: dict[str, float] = {}
+    by_cat_last: dict[str, float] = {}
+    for e in expenses:
+        share = 0.0
+        for sp in e.get("splits", []):
+            if sp["user_id"] == uid:
+                share = float(sp["amount"])
+                break
+        if share <= 0:
+            continue
+        mk = _month_key(e.get("date", ""))
+        cat = e.get("category", "general")
+        if mk in trend_totals:
+            trend_totals[mk] += share
+        if mk == this_key:
+            this_total += share
+            by_cat_this[cat] = by_cat_this.get(cat, 0.0) + share
+        elif mk == last_key:
+            last_total += share
+            by_cat_last[cat] = by_cat_last.get(cat, 0.0) + share
+
+    delta_pct = round((this_total - last_total) / last_total * 100, 1) if last_total > 0 else None
+    # Run-rate forecast for the current month
+    day = now.day
+    days_in_month = ((now.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)).day
+    forecast = round(this_total / day * days_in_month, 2) if day > 0 else this_total
+
+    category_deltas = {}
+    for cat in set(by_cat_this) | set(by_cat_last):
+        t = by_cat_this.get(cat, 0.0)
+        l = by_cat_last.get(cat, 0.0)
+        category_deltas[cat] = {
+            "this": round(t, 2), "last": round(l, 2),
+            "delta_pct": round((t - l) / l * 100, 1) if l > 0 else None,
+        }
+
+    summary = {
+        "this_month": round(this_total, 2), "last_month": round(last_total, 2),
+        "delta_pct": delta_pct, "forecast": forecast, "currency": cur,
+        "by_category": {k: round(v, 2) for k, v in by_cat_this.items()},
+    }
+    try:
+        prompt = (
+            "Given a user's monthly spend summary, write exactly 3 short insights "
+            "(one sentence each, max 18 words, friendly, specific). Output a strict JSON array "
+            "of objects with keys title (3-5 words) and body. No markdown.\n\n"
+            f"Data: {summary}"
+        )
+        insights = _parse_insights(await chat_send(prompt))
+    except Exception as ex:
+        log.warning(f"insights v2 narrative failed: {ex}")
+        insights = _fallback_insights(summary)
+
+    return {
+        "currency": cur,
+        "this_month": round(this_total, 2),
+        "last_month": round(last_total, 2),
+        "delta_pct": delta_pct,
+        "forecast": forecast,
+        "by_category": {k: round(v, 2) for k, v in by_cat_this.items()},
+        "category_deltas": category_deltas,
+        "trend": [{"month": k, "total": round(trend_totals[k], 2)} for k in trend_keys],
+        "insights": insights,
+    }
+
+
+@api.get("/expenses/by-category")
+async def expenses_by_category(category: str, days: int = 60, user=Depends(get_current_user)):
+    groups = await db.groups.find({"members": user["id"]}, {"_id": 0, "id": 1}).to_list(500)
+    gids = [g["id"] for g in groups]
+    cutoff = (now_utc() - timedelta(days=days)).isoformat()
+    expenses = await db.expenses.find(
+        {"group_id": {"$in": gids}, "category": category, "date": {"$gte": cutoff}}, {"_id": 0}
+    ).sort("date", -1).limit(200).to_list(200)
+    # attach the user's own share for clarity
+    for e in expenses:
+        e["your_share"] = next((float(sp["amount"]) for sp in e.get("splits", []) if sp["user_id"] == user["id"]), 0.0)
+    return expenses
 
 
 # ---------- notifications & push ----------
@@ -1256,6 +1695,10 @@ async def on_startup():
     await db.pending_invites.create_index("group_id")
     await db.password_resets.create_index("token_hash", unique=True)
     await db.password_resets.create_index("user_id")
+    await db.groups.create_index("invite_code")
+    await db.expense_comments.create_index([("expense_id", 1), ("created_at", 1)])
+    await db.recurring_expenses.create_index("group_id")
+    await db.recurring_expenses.create_index("next_run")
     # Seed admin if not present
     if not await db.users.find_one({"email": "admin@expenseloop.app"}):
         await db.users.insert_one({

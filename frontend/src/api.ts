@@ -125,4 +125,36 @@ export const api = {
   // edit expense
   updateExpense: (id: string, body: any) =>
     request<any>(`/expenses/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+
+  // invite loop
+  inviteLink: (groupId: string) =>
+    request<{ code: string; deep_link: string }>(`/groups/${groupId}/invite-link`, { method: 'POST' }),
+  joinGroup: (code: string) =>
+    request<any>(`/groups/join`, { method: 'POST', body: JSON.stringify({ code }) }),
+  myPendingInvites: () => request<any[]>(`/invites/pending`),
+  acceptInvite: (inviteId: string) =>
+    request<{ ok: boolean; group_id: string }>(`/invites/${inviteId}/accept`, { method: 'POST' }),
+  declineInvite: (inviteId: string) =>
+    request<{ ok: boolean }>(`/invites/${inviteId}/decline`, { method: 'POST' }),
+
+  // settle all
+  settleAll: (groupId: string) =>
+    request<{ ok: boolean; settlements: any[] }>(`/groups/${groupId}/settle-all`, { method: 'POST' }),
+
+  // comments
+  comments: (expenseId: string) => request<any[]>(`/expenses/${expenseId}/comments`),
+  addComment: (expenseId: string, body: string) =>
+    request<any>(`/expenses/${expenseId}/comments`, { method: 'POST', body: JSON.stringify({ body }) }),
+
+  // recurring
+  createRecurring: (body: any) =>
+    request<any>(`/recurring`, { method: 'POST', body: JSON.stringify(body) }),
+  recurring: (groupId?: string) =>
+    request<any[]>(`/recurring${groupId ? `?group_id=${groupId}` : ''}`),
+  deleteRecurring: (id: string) => request<{ ok: boolean }>(`/recurring/${id}`, { method: 'DELETE' }),
+
+  // insights v2 + drill-down
+  insightsV2: () => request<any>(`/ai/insights/v2`),
+  expensesByCategory: (category: string, days = 60) =>
+    request<any[]>(`/expenses/by-category?category=${encodeURIComponent(category)}&days=${days}`),
 };

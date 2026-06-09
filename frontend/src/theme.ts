@@ -75,6 +75,20 @@ export const CATEGORY_META: Record<string, { icon: string; color: string }> = {
   general: { icon: 'tag', color: '#5C6861' },
 };
 
+// Preset group cover gradients (no image upload needed). Each is a 2-stop gradient.
+export const GROUP_COVERS: Array<{ id: string; colors: [string, string] }> = [
+  { id: 'forest', colors: ['#1E3A2B', '#287554'] },
+  { id: 'sunset', colors: ['#C84C31', '#E9C46A'] },
+  { id: 'ocean', colors: ['#457B9D', '#1E3A2B'] },
+  { id: 'sand', colors: ['#D4A373', '#8B5E3C'] },
+  { id: 'plum', colors: ['#5C3A6B', '#C84C31'] },
+  { id: 'slate', colors: ['#5C6861', '#111812'] },
+];
+
+export function coverById(id?: string | null): { id: string; colors: [string, string] } {
+  return GROUP_COVERS.find((c) => c.id === id) || GROUP_COVERS[0];
+}
+
 export function symbolOf(code: string): string {
   const c = CURRENCIES.find((x) => x.code === code?.toUpperCase());
   return c?.symbol || code || '$';

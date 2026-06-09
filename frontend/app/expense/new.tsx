@@ -49,6 +49,11 @@ export default function NewExpense() {
   const [loading, setLoading] = useState(false);
   const [groupPickerOpen, setGroupPickerOpen] = useState(false);
   const [scanMenuOpen, setScanMenuOpen] = useState(false);
+  const [recurring, setRecurring] = useState(false);
+  const [cadence, setCadence] = useState<'weekly' | 'monthly'>('monthly');
+  const [comments, setComments] = useState<any[]>([]);
+  const [commentText, setCommentText] = useState('');
+  const [commentBusy, setCommentBusy] = useState(false);
 
   useEffect(() => {
     api.groups().then((g) => {
@@ -99,6 +104,27 @@ export default function NewExpense() {
       }
     }).catch(() => {});
   }, [params.expense_id]);
+
+  // Fetch comments in edit mode
+  useEffect(() => {
+    if (!params.expense_id) return;
+    api.comments(params.expense_id).then((c) => setComments(c || [])).catch(() => {});
+  }, [params.expense_id]);
+
+  const sendComment = async () => {
+    const text = commentText.trim();
+    if (!text || !params.expense_id) return;
+    setCommentBusy(true);
+    try {
+      const created = await api.addComment(params.expense_id, text);
+      setComments((prev) => [...prev, created]);
+      setCommentText('');
+    } catch (e: any) {
+      Alert.alert('Failed', e.message || 'Could not add comment');
+    } finally {
+      setCommentBusy(false);
+    }
+  };
 
   const amountNum = parseFloat(amount.replace(',', '.')) || 0;
 
@@ -221,6 +247,13 @@ export default function NewExpense() {
         await api.updateExpense(params.expense_id, body);
       } else {
         await api.createExpense(body);
+        if (recurring) {
+          try {
+            await api.createRecurring({ ...body, cadence });
+          } catch (re: any) {
+            Alert.alert('Recurring not set up', re.message || 'The expense was saved, but the recurring schedule could not be created.');
+          }
+        }
       }
       router.back();
     } catch (e: any) {
@@ -491,6 +524,97 @@ export default function NewExpense() {
               </Card>
             </>
           ) : null}
+
+          {/* Recurring toggle (create mode only) */}
+          {!isEditMode && group ? (
+            <View style={{ marginTop: spacing.lg }}>
+              <TouchableOpacity
+                onPress={() => setRecurring((v) => !v)}
+                style={styles.recurringRow}
+                testID="new-expense-recurring-toggle"
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                  <View style={[styles.iconBubble, { backgroundColor: colors.primarySoft }]}>
+                    <Feather name="repeat" size={18} color={colors.primary} />
+                  </View>
+                  <Txt variant="bodyLg" style={{ marginLeft: spacing.md, fontWeight: '600' }}>Make this recurring</Txt>
+                </View>
+                <Feather
+                  name={recurring ? 'check-circle' : 'circle'}
+                  size={22}
+                  color={recurring ? colors.primary : colors.textTertiary}
+                />
+              </TouchableOpacity>
+
+              {recurring ? (
+                <>
+                  <Txt variant="bodySm" color={colors.textSecondary} style={{ marginTop: spacing.md, marginBottom: 6 }}>Repeats</Txt>
+                  <View style={styles.tabs}>
+                    {(['weekly', 'monthly'] as const).map((c) => (
+                      <TouchableOpacity
+                        key={c}
+                        onPress={() => setCadence(c)}
+                        style={[styles.splitTab, cadence === c && styles.splitTabActive]}
+                        testID={`new-expense-cadence-${c}`}
+                      >
+                        <Txt variant="bodyMd" color={cadence === c ? colors.textInverse : colors.textPrimary} style={{ fontWeight: '600', textTransform: 'capitalize' }}>
+                          {c}
+                        </Txt>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </View>
+          ) : null}
+
+          {/* Comments thread (edit mode only) */}
+          {isEditMode && params.expense_id ? (
+            <View style={{ marginTop: spacing.lg }}>
+              <Txt variant="h4" style={{ marginBottom: spacing.sm }}>Comments</Txt>
+              <Card>
+                {comments.length === 0 ? (
+                  <Txt variant="bodyMd" color={colors.textSecondary} style={{ paddingVertical: spacing.sm }}>No comments yet</Txt>
+                ) : (
+                  comments.map((c, i) => (
+                    <View
+                      key={c.id || i}
+                      style={[styles.commentRow, i === comments.length - 1 && { borderBottomWidth: 0 }]}
+                      testID={`new-expense-comment-${c.id || i}`}
+                    >
+                      <Avatar name={c.user_name} color={c.avatar_color} size={32} />
+                      <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <Txt variant="bodyMd" style={{ fontWeight: '600' }}>{c.user_name}</Txt>
+                          <Txt variant="bodySm" color={colors.textTertiary}>
+                            {c.created_at ? new Date(c.created_at).toLocaleDateString() : ''}
+                          </Txt>
+                        </View>
+                        <Txt variant="bodyMd" color={colors.textPrimary}>{c.body}</Txt>
+                      </View>
+                    </View>
+                  ))
+                )}
+                <View style={styles.commentInputRow}>
+                  <View style={{ flex: 1 }}>
+                    <Input
+                      value={commentText}
+                      onChangeText={setCommentText}
+                      placeholder="Add a comment…"
+                      testID="new-expense-comment-input"
+                    />
+                  </View>
+                  <Button
+                    title="Send"
+                    onPress={sendComment}
+                    loading={commentBusy}
+                    style={{ marginLeft: spacing.sm, marginBottom: spacing.md }}
+                    testID="new-expense-comment-send"
+                  />
+                </View>
+              </Card>
+            </View>
+          ) : null}
         </ScrollView>
 
         <View style={styles.footer}>
@@ -607,5 +731,17 @@ const styles = StyleSheet.create({
   sheetRow: {
     flexDirection: 'row', alignItems: 'center',
     paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  recurringRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    backgroundColor: colors.paper, padding: spacing.md, borderRadius: radii.xl,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  commentRow: {
+    flexDirection: 'row', alignItems: 'flex-start',
+    paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  commentInputRow: {
+    flexDirection: 'row', alignItems: 'flex-end', marginTop: spacing.sm,
   },
 });
