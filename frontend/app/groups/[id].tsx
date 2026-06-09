@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   View, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator,
   Alert, RefreshControl, Modal, KeyboardAvoidingView, Platform, FlatList,
+  Share, Clipboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { Txt } from '@/src/components/Txt';
@@ -11,7 +14,7 @@ import { Card } from '@/src/components/Card';
 import { Avatar } from '@/src/components/Avatar';
 import { Button } from '@/src/components/Button';
 import { Input } from '@/src/components/Input';
-import { colors, spacing, radii, fmtMoney, CATEGORY_META } from '@/src/theme';
+import { colors, spacing, radii, fmtMoney, CATEGORY_META, coverById } from '@/src/theme';
 import { api } from '@/src/api';
 import { useAuth } from '@/src/auth';
 
@@ -32,6 +35,9 @@ export default function GroupDetail() {
   const [adding, setAdding] = useState(false);
   const [settle, setSettle] = useState<any | null>(null);
   const [pendingInvites, setPendingInvites] = useState<any[]>([]);
+  const [inviteLink, setInviteLink] = useState<{ code: string; deep_link: string } | null>(null);
+  const [linkLoading, setLinkLoading] = useState(false);
+  const [settlingAll, setSettlingAll] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -72,6 +78,57 @@ export default function GroupDetail() {
       setAdding(false);
     }
   };
+
+  const generateLink = async () => {
+    setLinkLoading(true);
+    try {
+      const res = await api.inviteLink(id!);
+      setInviteLink(res);
+      return res;
+    } catch (e: any) {
+      Alert.alert('Could not create link', e.message || 'Failed');
+      return null;
+    } finally {
+      setLinkLoading(false);
+    }
+  };
+
+  const shareInviteLink = async () => {
+    const link = inviteLink || (await generateLink());
+    if (!link) return;
+    try {
+      await Share.share({
+        message: 'Join my group on ExpenseLoop: ' + link.deep_link + '  (code: ' + link.code + ')',
+      });
+    } catch (e: any) {
+      Alert.alert('Could not share', e.message || 'Failed');
+    }
+  };
+
+  const copyCode = () => {
+    if (!inviteLink) return;
+    Clipboard.setString(inviteLink.code);
+    Alert.alert('Copied', 'Invite code copied to clipboard.');
+  };
+
+  const settleAll = () =>
+    Alert.alert('Settle all balances?', 'This records settlements for every simplified debt in this group.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Settle all', onPress: async () => {
+          setSettlingAll(true);
+          try {
+            await api.settleAll(id!);
+            setBalances((b: any) => (b ? { ...b, simplified: [] } : b));
+            await load();
+          } catch (e: any) {
+            Alert.alert('Failed', e.message || '');
+          } finally {
+            setSettlingAll(false);
+          }
+        },
+      },
+    ]);
 
   const deleteExpense = (eid: string) =>
     Alert.alert('Delete expense?', 'This cannot be undone.', [
@@ -199,6 +256,18 @@ export default function GroupDetail() {
           />
         }
       >
+        <LinearGradient
+          colors={coverById(group.cover_url).colors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.coverBanner}
+          testID="group-cover-banner"
+        >
+          <Txt variant="h3" color={colors.textInverse} numberOfLines={1} style={{ fontWeight: '700' }}>
+            {group.name}
+          </Txt>
+        </LinearGradient>
+
         <Card variant="elevated">
           <Txt variant="overline" color={colors.textSecondary}>Your balance here</Txt>
           <Txt
@@ -334,7 +403,8 @@ export default function GroupDetail() {
           <View style={{ marginTop: spacing.md }}>
             <Txt variant="h4">Simplified debts</Txt>
             {balances?.simplified?.length ? (
-              balances.simplified.map((d: any, i: number) => {
+              <>
+              {balances.simplified.map((d: any, i: number) => {
                 const from = memberById(d.from_user);
                 const to = memberById(d.to_user);
                 const youArePayer = d.from_user === user?.id;
@@ -360,7 +430,17 @@ export default function GroupDetail() {
                     </View>
                   </Card>
                 );
-              })
+              })}
+              <Button
+                title="Settle all"
+                variant="secondary"
+                onPress={settleAll}
+                loading={settlingAll}
+                fullWidth
+                style={{ marginTop: spacing.md }}
+                testID="group-settle-all"
+              />
+              </>
             ) : (
               <Card style={{ marginTop: spacing.sm }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -404,8 +484,50 @@ export default function GroupDetail() {
                   testID="invite-email-input"
                 />
                 <Button title="Add to group" onPress={submitMember} loading={adding} fullWidth testID="invite-submit" />
-                <Button title="Cancel" variant="ghost" onPress={() => setAddOpen(false)} fullWidth style={{ marginTop: 6 }} testID="invite-cancel" />
               </View>
+
+              <View style={styles.inviteDivider} />
+
+              <Txt variant="bodyMd" style={{ fontWeight: '600' }}>Or share an invite link</Txt>
+              <Txt variant="bodySm" color={colors.textSecondary} style={{ marginTop: 2 }}>
+                Anyone with the link or code can join this group.
+              </Txt>
+
+              {inviteLink ? (
+                <View style={{ alignItems: 'center', marginTop: spacing.md }}>
+                  <Image
+                    source={{ uri: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(inviteLink.deep_link)}` }}
+                    style={styles.qr}
+                    contentFit="contain"
+                    testID="invite-qr"
+                  />
+                  <Txt variant="bodyMd" selectable style={{ marginTop: spacing.sm, fontWeight: '700', letterSpacing: 1 }} testID="invite-code">
+                    {inviteLink.code}
+                  </Txt>
+                  <Button title="Copy code" variant="secondary" onPress={copyCode} fullWidth style={{ marginTop: spacing.sm }} testID="invite-copy-code" />
+                </View>
+              ) : (
+                <Button
+                  title="Generate link"
+                  variant="secondary"
+                  onPress={generateLink}
+                  loading={linkLoading}
+                  fullWidth
+                  style={{ marginTop: spacing.md }}
+                  testID="invite-generate-link"
+                />
+              )}
+
+              <Button
+                title="Share invite link"
+                onPress={shareInviteLink}
+                loading={linkLoading && !inviteLink}
+                fullWidth
+                style={{ marginTop: spacing.sm }}
+                testID="invite-share-link"
+              />
+
+              <Button title="Cancel" variant="ghost" onPress={() => setAddOpen(false)} fullWidth style={{ marginTop: 6 }} testID="invite-cancel" />
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -473,4 +595,11 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border, alignSelf: 'center', marginBottom: spacing.md },
+  coverBanner: {
+    height: 80, borderRadius: radii.xl2, paddingHorizontal: spacing.md,
+    justifyContent: 'flex-end', paddingBottom: spacing.sm, marginBottom: spacing.md,
+    overflow: 'hidden',
+  },
+  inviteDivider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.lg },
+  qr: { width: 180, height: 180, borderRadius: radii.md, backgroundColor: colors.paper },
 });

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
 import { storage } from '@/src/utils/storage';
+import { registerForPush } from '@/src/push';
 import { Txt } from '@/src/components/Txt';
 import { Button } from '@/src/components/Button';
 import { colors, spacing, radii } from '@/src/theme';
@@ -38,19 +39,28 @@ export default function Onboarding() {
   const ref = useRef<ScrollView | null>(null);
   const { width } = Dimensions.get('window');
 
+  const finish = async () => {
+    await storage.setItem('onboarding_done', true);
+    // Ask for notification permission once, right after onboarding (best-effort).
+    const asked = await storage.getItem('push_optin_asked', false);
+    if (!asked) {
+      await storage.setItem('push_optin_asked', true);
+      registerForPush().catch(() => {});
+    }
+    router.replace('/(tabs)');
+  };
+
   const next = async () => {
     if (idx < SLIDES.length - 1) {
       ref.current?.scrollTo({ x: (idx + 1) * width, animated: true });
       setIdx(idx + 1);
     } else {
-      await storage.setItem('onboarding_done', true);
-      router.replace('/(tabs)');
+      await finish();
     }
   };
 
   const skip = async () => {
-    await storage.setItem('onboarding_done', true);
-    router.replace('/(tabs)');
+    await finish();
   };
 
   return (
